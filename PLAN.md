@@ -75,28 +75,47 @@ For each feature k (bedtime, waketime, tidiness, cleaning, silence, study_groups
 
 - Negative results are reported honestly (e.g. if the correlation is weak or C barely beats A).
 
-## 6. Demo (for the video)
+## 6. Figures (report and slides)
+
+`code/figures.py` draws every figure from the saved results, so one command redraws them all when the real data arrives. All figures use one consistent style and are saved to `figures/` as PNG (slides) and PDF (report).
+
+| # | Figure | Shows | Use |
+|---|---|---|---|
+| F1 | Workflow diagram | Survey → cleaning → scoring → A/B/C → evaluation | Report §3, slides |
+| F2 | Who answered | Responses kept vs removed (and why); answers per stay length and gender | Report §2, slides |
+| F3 | Lifestyle answer spread | How students answered each of the 9 lifestyle questions | Slides |
+| F4 | Main comparison | Mean pair score, lowest pair score and share of good pairs for A, B, C | Report §4, slides |
+| F5 | Pair score distribution | Spread of pair scores for A, B, C (box or strip plot) | Report §4, slides |
+| F6 | Ratings vs our score | Profile ratings (1–5) against c_ij, with Spearman ρ | Report §4, slides |
+| F7 | Ablations | C vs C without text vs C without stay weighting | Report §4 or slides |
+| F8 | Speed | Runtime of A, B, C for 100, 300 and 1,000 students | Slides |
+| F9 | Matching picture | A small group of students drawn as a network, with C's chosen pairs highlighted | Slides, demo |
+| F10 | Clusters | Approach B's K-Means groups drawn in 2-D | Slides |
+
+The report has room for about 3 figures plus 1–2 tables (4–6 pages); the slides can use most of them.
+
+## 7. Demo (for the video)
 
 A small Streamlit app: load a cohort CSV (fake or anonymised real), choose approach A/B/C and number of single rooms, then show the pairs, their scores and top contributing features, plus a summary bar chart comparing A, B and C.
 
-## 7. Milestones
+## 8. Milestones
 
 | By | Done |
 |---|---|
 | 19 Nov | Fake data generator, loading/encoding, cleaning, c_ij, Approach A |
 | 21 Nov | Approaches B and C, text term, evaluation script running end-to-end on fake data |
-| 22 Nov | Demo app; weights w_k and threshold τ committed |
+| 22 Nov | Demo app; figures F1–F10 drawn from fake data; weights w_k and threshold τ committed |
 | 24 Nov | Survey closed; rerun everything on real data; final tables and figures |
 | 25 Nov | Code frozen; README updated with how to run |
 
-## 8. Open decisions (group)
+## 9. Open decisions (group)
 
 - Weights w_k (before looking at ratings).
 - Threshold τ.
 - Shift probability for the simulated cohort.
 - Who owns which part of the code (for the contribution statement).
 
-## 9. Rules we follow
+## 10. Rules we follow
 
 - No real responses in the repo; no invented survey data — if we get fewer than 100 responses, we report the real number.
 - AI-assisted coding is allowed by the course; report text is written by the group.
