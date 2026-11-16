@@ -1,0 +1,16 @@
+# Private course files: course handouts marked "do not distribute",
+# documents with student IDs and emails, and session notes.
+doc/
+HANDOFF.txt
+
+# Real survey responses never go in the repo (free text could identify people).
+data/raw/
+data/clean/
+*.xlsx
+
+# Python and OS clutter
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+.DS_Store

@@ -1,0 +1,102 @@
+# Code plan
+
+Goal: implement the three approaches promised in Phase 1 (A, B, C), run the promised evaluation, and have a demo for the video. Build and test everything on **fake data first**, then rerun on the real survey data once collection closes (~23 Nov).
+
+Language and tools: Python 3, pandas, numpy, scikit-learn (K-Means), networkx (`max_weight_matching`), scipy (Spearman), sentence-transformers (small local model, e.g. `all-MiniLM-L6-v2`), matplotlib (figures), Streamlit (demo).
+
+## 1. Pipeline
+
+```
+Google Sheet export (CSV, kept out of git)
+  -> load + encode answers as numbers          code/load.py
+  -> clean (attention, consistency, duplicates) code/clean.py
+  -> pair scores c_ij, text scores t_ij         code/scoring.py, code/text.py
+  -> matching: A / B / C                        code/approach_a.py, approach_b.py, approach_c.py
+  -> evaluation, ablations, figures             code/evaluate.py
+  -> demo app                                   code/demo_app.py
+```
+
+Each step writes its counts (rows in, rows out, reason) to a log, so the report can state exact numbers.
+
+## 2. Data
+
+- **Real data:** CSV export of the linked Google Sheet, saved to `data/raw/` (git-ignored). Encoding of every answer: see `survey/questions.md`.
+- **Fake data:** `code/make_fake.py` generates N made-up respondents with the same columns, saved to `data/fake/`. Used only for building and testing. Never reported as results.
+- **Simulated cohort (for scale):** resample rows of the cleaned real data per gender to N = 300 and 1,000, then randomly shift each answer by ±1 with a small probability so the copies are not identical. The simulated cohort has no free text, so C runs questionnaire-only on it. *(Group to confirm the shift probability.)*
+
+## 3. Pair score c_ij (Approach A, and part of C)
+
+For each feature k (bedtime, waketime, tidiness, cleaning, silence, study_groups, guests, noise_ok, temperature):
+
+    sim_k(i, j) = 1 - |x_ik - x_jk| / (max_k - min_k)        (in [0, 1])
+    c_ij        = sum_k w_k * sim_k(i, j)  with sum_k w_k = 1  (in [0, 1])
+
+- **Weights w_k are fixed and committed to the repo before anyone looks at the profile ratings**, so the Spearman check stays independent. *(Group to decide: equal weights, or extra weight on sleep and tidiness.)*
+- "Top contributing features" for a pair = the features with the highest and lowest w_k · sim_k, shown next to each pair.
+
+## 4. Approaches
+
+**A. Greedy baseline.** Within each gender, sort all pairs by c_ij and take the best pair whose two students are both still free, until everyone is placed. Leftover odd student → single room.
+
+**B. K-Means then pairing.** Standardise the 9 features, run K-Means (k chosen by silhouette score, k = 2…6), then run greedy pairing (as in A) inside each cluster. Students left over in odd-sized clusters are paired greedily across clusters. We report how many students were leftovers.
+
+**C. Maximum-weight matching (main method).**
+
+    w_ij = (c_ij + t_ij) * (s_i + s_j) / 2
+
+- t_ij: cosine similarity of the two students' text embeddings, rescaled to the range of c_ij. If either student wrote no text, t_ij = c_ij.
+- s_i: intended stay (one semester = 1/3, one year = 2/3, longer = 1).
+- Run `networkx.max_weight_matching(G, maxcardinality=True)` separately for each gender.
+- Single rooms: add one dummy node per single room, joined to every student with weight 0. A student matched to a dummy gets the single room.
+
+## 5. Evaluation (what Phase 1 promised)
+
+| Measure | Where |
+|---|---|
+| Mean pair score c_ij, lowest pair score, share of pairs above threshold τ — for A, B, C | Main results table |
+| Total weight Σ w_ij for A, B, C | Main results table |
+| Spearman correlation between each respondent's 1–5 profile ratings and c(respondent, profile) | Validity check |
+| Ablation: C without text (t_ij = c_ij for everyone) | Ablation table |
+| Ablation: C without stay weighting (s_i = 1 for everyone) | Ablation table |
+| Results broken down by intended stay | Table or figure |
+| Runtime for 100, 300, 1,000 students | Scale figure |
+| Worst pairs and failure cases | Discussion |
+
+- **Threshold τ** is fixed before running on real data. *(Group to decide; suggestion: 0.7.)*
+- **Profiles A–E encoded with the same scales** (group to confirm):
+
+| Profile | bedtime | waketime | tidiness | cleaning | silence | study_groups | guests | noise_ok | temperature |
+|---|---|---|---|---|---|---|---|---|---|
+| A | 1 | 1 | 5 | 5 | 5 | 1 | 2 | 1 | 1 |
+| B | 5 | 5 | 1 | 1 | 1 | 3 | 4 | 5 | 2 |
+| C | 3 | 3 | 3 | 3 | 3 | 2 | 3 | 3 | 2 |
+| D | 2 | 2 | 2 | 2 | 1 | 4 | 4 | 4 | 3 |
+| E | 4 | 4 | 5 | 5 | 5 | 1 | 2 | 1 | 1 |
+
+- Negative results are reported honestly (e.g. if the correlation is weak or C barely beats A).
+
+## 6. Demo (for the video)
+
+A small Streamlit app: load a cohort CSV (fake or anonymised real), choose approach A/B/C and number of single rooms, then show the pairs, their scores and top contributing features, plus a summary bar chart comparing A, B and C.
+
+## 7. Milestones
+
+| By | Done |
+|---|---|
+| 19 Nov | Fake data generator, loading/encoding, cleaning, c_ij, Approach A |
+| 21 Nov | Approaches B and C, text term, evaluation script running end-to-end on fake data |
+| 22 Nov | Demo app; weights w_k and threshold τ committed |
+| 24 Nov | Survey closed; rerun everything on real data; final tables and figures |
+| 25 Nov | Code frozen; README updated with how to run |
+
+## 8. Open decisions (group)
+
+- Weights w_k (before looking at ratings).
+- Threshold τ.
+- Shift probability for the simulated cohort.
+- Who owns which part of the code (for the contribution statement).
+
+## 9. Rules we follow
+
+- No real responses in the repo; no invented survey data — if we get fewer than 100 responses, we report the real number.
+- AI-assisted coding is allowed by the course; report text is written by the group.
