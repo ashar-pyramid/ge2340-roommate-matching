@@ -20,8 +20,20 @@ The survey is anonymous. Real responses are **not** stored in this repository.
 
 | Folder | Contents |
 |---|---|
-| `code/` | Matching code (A, B, C), evaluation and demo. |
+| `roommate/` | Matching code (A, B, C), evaluation and demo. |
+| `tests/` | Automated checks for the code. |
 | `data/fake/` | Made-up practice data for testing the code. **Not real responses.** |
 | `survey/` | Survey questions, change log and the Apps Script used to edit the form. |
 | `planning/` | Phase 2 project plan. |
 | `PLAN.md` | Plan for the code. |
+
+## How to run
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m roommate.fake --n 100                              # make practice data
+.venv/bin/python -m roommate.run data/fake/fake_responses.csv --method A
+.venv/bin/python -m pytest                                              # run the checks
+```
+
+For real data: in the Google Sheet linked to the form, use File → Download → CSV, save it to `data/raw/` (never committed), and pass that path instead.

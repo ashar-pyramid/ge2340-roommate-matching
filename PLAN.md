@@ -8,12 +8,12 @@ Language and tools: Python 3, pandas, numpy, scikit-learn (K-Means), networkx (`
 
 ```
 Google Sheet export (CSV, kept out of git)
-  -> load + encode answers as numbers          code/load.py
-  -> clean (attention, consistency, duplicates) code/clean.py
-  -> pair scores c_ij, text scores t_ij         code/scoring.py, code/text.py
-  -> matching: A / B / C                        code/approach_a.py, approach_b.py, approach_c.py
-  -> evaluation, ablations, figures             code/evaluate.py
-  -> demo app                                   code/demo_app.py
+  -> load + encode answers as numbers          roommate/load.py
+  -> clean (attention, consistency, duplicates) roommate/clean.py
+  -> pair scores c_ij, text scores t_ij         roommate/scoring.py, roommate/text.py
+  -> matching: A / B / C                        roommate/approach_a.py, approach_b.py, approach_c.py
+  -> evaluation, ablations, figures             roommate/evaluate.py
+  -> demo app                                   roommate/demo_app.py
 ```
 
 Each step writes its counts (rows in, rows out, reason) to a log, so the report can state exact numbers.
@@ -21,7 +21,7 @@ Each step writes its counts (rows in, rows out, reason) to a log, so the report 
 ## 2. Data
 
 - **Real data:** CSV export of the linked Google Sheet, saved to `data/raw/` (git-ignored). Encoding of every answer: see `survey/questions.md`.
-- **Fake data:** `code/make_fake.py` generates N made-up respondents with the same columns, saved to `data/fake/`. Used only for building and testing. Never reported as results.
+- **Fake data:** `roommate/fake.py` generates N made-up respondents with the same columns, saved to `data/fake/`. Used only for building and testing. Never reported as results.
 - **Simulated cohort (for scale):** resample rows of the cleaned real data per gender to N = 300 and 1,000, then randomly shift each answer by ±1 with a small probability so the copies are not identical. The simulated cohort has no free text, so C runs questionnaire-only on it. *(Group to confirm the shift probability.)*
 
 ## 3. Pair score c_ij (Approach A, and part of C)
@@ -77,7 +77,7 @@ For each feature k (bedtime, waketime, tidiness, cleaning, silence, study_groups
 
 ## 6. Figures (report and slides)
 
-`code/figures.py` draws every figure from the saved results, so one command redraws them all when the real data arrives. All figures use one consistent style and are saved to `figures/` as PNG (slides) and PDF (report).
+`roommate/figures.py` draws every figure from the saved results, so one command redraws them all when the real data arrives. All figures use one consistent style and are saved to `figures/` as PNG (slides) and PDF (report).
 
 | # | Figure | Shows | Use |
 |---|---|---|---|
