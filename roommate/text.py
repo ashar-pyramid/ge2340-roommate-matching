@@ -8,18 +8,34 @@ import numpy as np
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 _model = None
+_warned = False
+
+
+def download_model():
+    """Fetch the model once (needs internet). After this everything runs offline."""
+    from sentence_transformers import SentenceTransformer
+    SentenceTransformer(MODEL_NAME, device="cpu")
+    print(f"Model {MODEL_NAME} is downloaded and ready.")
 
 
 def _embed(texts):
-    """Return (unit-length vectors, name of the method used)."""
-    global _model
+    """Return (unit-length vectors, name of the method used).
+
+    Only uses the model if it is already on this computer (never downloads during a run),
+    so a slow or blocked network cannot make the pipeline hang.
+    """
+    global _model, _warned
     try:
         from sentence_transformers import SentenceTransformer
         if _model is None:
-            _model = SentenceTransformer(MODEL_NAME, device="cpu")
+            _model = SentenceTransformer(MODEL_NAME, device="cpu", local_files_only=True)
         vecs = _model.encode(list(texts), normalize_embeddings=True, show_progress_bar=False)
         return np.asarray(vecs, dtype=float), MODEL_NAME
-    except ImportError:
+    except Exception as e:  # not installed, or model not downloaded yet
+        if not _warned:
+            _warned = True
+            print(f"[text] Using TF-IDF fallback ({type(e).__name__}). "
+                  "Run `python -m roommate.text --download` once to use the embedding model.")
         from sklearn.feature_extraction.text import TfidfVectorizer
         from sklearn.preprocessing import normalize
         vecs = TfidfVectorizer(stop_words="english").fit_transform(texts)
@@ -53,3 +69,11 @@ def text_scores(texts, C):
     T[np.ix_(idx, idx)] = scaled
     np.fill_diagonal(T, np.diag(C))
     return T, method
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="Text-score helper")
+    ap.add_argument("--download", action="store_true", help="download the embedding model once")
+    if ap.parse_args().download:
+        download_model()
