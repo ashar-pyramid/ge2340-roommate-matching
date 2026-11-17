@@ -9,12 +9,14 @@ import numpy as np
 
 from . import schema as S
 from .approach_a import match_a
+from .approach_b import match_b
+from .approach_c import match_c
 from .clean import clean, format_log
 from .load import encode, feature_matrix, load_responses
 from .matching import check_valid
 from .scoring import explain_pair, pair_scores
 
-METHODS = {"A": match_a}
+METHODS = {"A": match_a, "B": match_b, "C": match_c}
 
 
 def summarise(matching, C, threshold=0.7):

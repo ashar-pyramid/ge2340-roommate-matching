@@ -1,0 +1,55 @@
+"""Text term t_ij: similarity of two students' self-descriptions.
+
+Uses a small sentence-embedding model that runs locally (no data leaves the computer).
+If sentence-transformers is not installed, falls back to TF-IDF similarity and says so.
+"""
+
+import numpy as np
+
+MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+_model = None
+
+
+def _embed(texts):
+    """Return (unit-length vectors, name of the method used)."""
+    global _model
+    try:
+        from sentence_transformers import SentenceTransformer
+        if _model is None:
+            _model = SentenceTransformer(MODEL_NAME, device="cpu")
+        vecs = _model.encode(list(texts), normalize_embeddings=True, show_progress_bar=False)
+        return np.asarray(vecs, dtype=float), MODEL_NAME
+    except ImportError:
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.preprocessing import normalize
+        vecs = TfidfVectorizer(stop_words="english").fit_transform(texts)
+        return normalize(vecs).toarray(), "tfidf-fallback"
+
+
+def text_scores(texts, C):
+    """Matrix t with the same shape as C.
+
+    For pairs where both students wrote text: cosine similarity of their embeddings,
+    rescaled linearly to the range of c over those pairs (as in Phase 1).
+    Everywhere else: t_ij = c_ij.
+    Returns (t, method_name).
+    """
+    texts = [str(t or "").strip() for t in texts]
+    has = np.array([len(t) > 0 for t in texts])
+    T = C.copy()
+    idx = np.flatnonzero(has)
+    if len(idx) < 2:
+        return T, "none (fewer than 2 texts)"
+    vecs, method = _embed([texts[i] for i in idx])
+    raw = vecs @ vecs.T
+    iu = np.triu_indices(len(idx), k=1)
+    raw_vals = raw[iu]
+    c_sub = C[np.ix_(idx, idx)][iu]
+    lo, hi = c_sub.min(), c_sub.max()
+    rmin, rmax = raw_vals.min(), raw_vals.max()
+    if rmax - rmin < 1e-12:
+        return T, method
+    scaled = lo + (raw - rmin) / (rmax - rmin) * (hi - lo)
+    T[np.ix_(idx, idx)] = scaled
+    np.fill_diagonal(T, np.diag(C))
+    return T, method

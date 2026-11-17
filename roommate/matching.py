@@ -10,9 +10,23 @@ class Matching:
     """Students are referred to by row position in the cohort table."""
     pairs: list = field(default_factory=list)    # list of (i, j)
     singles: list = field(default_factory=list)  # list of i
+    info: dict = field(default_factory=dict)     # method-specific notes, e.g. leftovers in B
 
     def merge(self, other):
-        return Matching(self.pairs + other.pairs, self.singles + other.singles)
+        info = dict(self.info)
+        for k, v in other.info.items():
+            info[k] = info.get(k, 0) + v if isinstance(v, (int, float)) else v
+        return Matching(self.pairs + other.pairs, self.singles + other.singles, info)
+
+
+def drop_worst_pairs(matching, W, n_pairs):
+    """Turn the lowest-scoring pairs into single rooms until only n_pairs pairs remain."""
+    if len(matching.pairs) <= n_pairs:
+        return matching
+    ranked = sorted(matching.pairs, key=lambda p: -W[p])
+    kept, dropped = ranked[:n_pairs], ranked[n_pairs:]
+    singles = list(matching.singles) + [i for p in dropped for i in p]
+    return Matching(kept, sorted(singles), dict(matching.info))
 
 
 def n_pairs_for(n_students, n_single_rooms):
