@@ -5,7 +5,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import schema as S
+from . import progress, schema as S
 
 
 def _norm(text):
@@ -51,7 +51,9 @@ def load_responses(path):
         letter = prefix[len("Profile ")]
         out[f"rating_{letter}"] = raw[_require(cols, prefix)]
     out.insert(0, "student_id", [f"S{i + 1:03d}" for i in range(len(out))])
-    return out.reset_index(drop=True)
+    out = out.reset_index(drop=True)
+    progress.record("load responses", rows=len(out), csv_columns=len(cols))
+    return out
 
 
 def _encode_column(values, coding):
@@ -73,6 +75,7 @@ def encode(df):
     for letter in "ABCDE":
         out[f"rating_{letter}"] = pd.to_numeric(df[f"rating_{letter}"], errors="coerce")
     out["has_text"] = df["text"].str.len() > 0
+    progress.record("encode answers", rows=len(out), with_text=int(out["has_text"].sum()))
     return out
 
 

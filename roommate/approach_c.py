@@ -10,6 +10,7 @@ matched to a dummy gets a single room.
 import networkx as nx
 import numpy as np
 
+from . import progress
 from .load import feature_matrix
 from .matching import Matching, by_gender, n_pairs_for
 from .scoring import pair_scores
@@ -58,4 +59,6 @@ def match_c(cohort, weights=None, single_rooms=None, use_text=True, use_stay=Tru
     W, _, method = edge_weights(cohort, weights, use_text, use_stay)
     result = by_gender(cohort, lambda members, n: max_weight_pairs(members, W, n), single_rooms)
     result.info["text_method"] = method
+    progress.record("match C", pairs=len(result.pairs), singles=len(result.singles),
+                    text_method=method)
     return result

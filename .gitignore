@@ -3,6 +3,9 @@
 doc/
 HANDOFF.txt
 
+# The report source (*.tex) is deliberately NOT ignored any more: the Phase 2
+# report must be in the public repository. Only private course files stay out.
+
 # Real survey responses never go in the repo (free text could identify people).
 data/raw/
 data/clean/
@@ -14,4 +17,9 @@ __pycache__/
 .venv/
 .ipynb_checkpoints/
 .DS_Store
+.pytest_cache/
+.streamlit/
+
+# Generated output, rebuilt with `python -m roommate.evaluate` / `roommate.figures`.
 results/
+figures/

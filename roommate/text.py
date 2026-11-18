@@ -6,6 +6,8 @@ If sentence-transformers is not installed, falls back to TF-IDF similarity and s
 
 import numpy as np
 
+from . import progress
+
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 _model = None
 _warned = False
@@ -55,8 +57,10 @@ def text_scores(texts, C):
     T = C.copy()
     idx = np.flatnonzero(has)
     if len(idx) < 2:
+        progress.record("text scores", with_text=len(idx), method="none (fewer than 2 texts)")
         return T, "none (fewer than 2 texts)"
     vecs, method = _embed([texts[i] for i in idx])
+    progress.record("text scores", with_text=len(idx), method=method)
     raw = vecs @ vecs.T
     iu = np.triu_indices(len(idx), k=1)
     raw_vals = raw[iu]

@@ -81,7 +81,6 @@ FEATURE_LABELS = {
 }
 
 # Profiles A-E from the rating section, encoded on the same scales (see PLAN.md).
-# The group should confirm these before the real ratings are analysed.
 PROFILES = {
     "A": dict(bedtime=1, waketime=1, tidiness=5, cleaning=5, silence=5, study_groups=1, guests=2, noise_ok=1, temperature=1),
     "B": dict(bedtime=5, waketime=5, tidiness=1, cleaning=1, silence=1, study_groups=3, guests=4, noise_ok=5, temperature=2),

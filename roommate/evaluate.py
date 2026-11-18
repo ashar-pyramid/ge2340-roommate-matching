@@ -1,6 +1,10 @@
 """Run every measurement promised in Phase 1 and save the tables.
 
-Usage:  python -m roommate.evaluate data/fake/fake_responses.csv --tag fake
+Usage:
+    python -m roommate.evaluate data/fake/fake_responses.csv --tag fake
+    python -m roommate.evaluate data/raw/responses.csv --tag real --single-rooms "Male=3,Female=2"
+    python -m roommate.evaluate data/fake/fake_responses.csv --tag fake --figures
+    python -m roommate.figures --tag fake        # redraw figures from the saved tables
 
 Writes CSV/JSON tables to results/<tag>/ and prints a summary. Results from the
 fake data only show that the code works; they are not findings.
@@ -14,22 +18,24 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
-from . import schema as S
+from . import progress, schema as S
 from .approach_a import match_a
-from .approach_b import match_b
+from .approach_b import cluster, match_b
 from .approach_c import edge_weights, match_c
 from .clean import clean, format_log
 from .load import encode, feature_matrix, load_responses, profile_matrix
-from .matching import check_valid
+from .matching import check_valid, parse_single_rooms
 from .scoring import explain_pair, pair_scores
 
-DEFAULT_THRESHOLD = 0.7  # "good pair" line; fix before looking at real data
+DEFAULT_THRESHOLD = 0.7  # "good pair" line; change with --threshold
 
 METHODS = {
-    "A (greedy)": lambda c: match_a(c),
-    "B (K-Means + greedy)": lambda c: match_b(c),
-    "C (max-weight matching)": lambda c: match_c(c),
+    "A (greedy)": match_a,
+    "B (K-Means + greedy)": match_b,
+    "C (max-weight matching)": match_c,
 }
 ABLATIONS = {
     "C full": dict(use_text=True, use_stay=True),
@@ -37,6 +43,8 @@ ABLATIONS = {
     "C without stay weighting": dict(use_text=True, use_stay=False),
     "C without text or stay": dict(use_text=False, use_stay=False),
 }
+
+COHORT_COLUMNS = ["student_id", "gender", "stay", "year"] + S.FEATURE_NAMES + ["s", "has_text", "poolable"]
 
 
 def summarise(matching, cohort, threshold=DEFAULT_THRESHOLD):
@@ -140,10 +148,62 @@ def simulate(cohort, n, shift_prob=0.2, seed=0):
     return sim.reset_index(drop=True)
 
 
-def timed(fn, cohort):
+def timed(fn):
     t0 = time.perf_counter()
-    m = fn(cohort)
-    return m, time.perf_counter() - t0
+    result = fn()
+    return result, time.perf_counter() - t0
+
+
+def cluster_table(cohort, seed=0):
+    """Approach B's per-gender K-Means labels plus a shared 2-D PCA picture.
+
+    Clusters are fitted separately per gender (as approach B does), so the label
+    is "<gender>:<cluster>". The PCA projection is fitted once on all poolable
+    students, so both genders share the same axes in figure F10.
+    """
+    X = feature_matrix(cohort)
+    pool = list(cohort[cohort["poolable"]].index)
+    rows = []
+    if not pool:
+        return pd.DataFrame(columns=["student_id", "gender", "cluster", "pc1", "pc2"])
+    Z = np.nan_to_num(StandardScaler().fit_transform(X[pool]))
+    coords = PCA(n_components=2, random_state=0).fit_transform(Z) if len(pool) >= 2 else np.zeros((len(pool), 2))
+    labels = {}
+    for gender, group in cohort.loc[pool].groupby("gender", sort=True):
+        idx = list(group.index)
+        fitted = cluster(X[idx], seed=seed) if len(idx) >= 3 else np.zeros(len(idx), dtype=int)
+        for i, lab in zip(idx, fitted):
+            labels[i] = f"{gender}:{int(lab)}"
+    for k, i in enumerate(pool):
+        rows.append({"student_id": cohort["student_id"].iloc[i], "gender": cohort["gender"].iloc[i],
+                     "cluster": labels[i], "pc1": float(coords[k, 0]), "pc2": float(coords[k, 1])})
+    return pd.DataFrame(rows)
+
+
+def pairs_table(cohort, matchings):
+    """Every chosen pair under every method, with its questionnaire score and C's edge weight.
+
+    Figure F5 uses this for the pair-score distributions.
+    """
+    C = pair_scores(feature_matrix(cohort))
+    W, _, _ = edge_weights(cohort)
+    ids = cohort["student_id"].to_numpy()
+    genders = cohort["gender"].to_numpy()
+    rows = []
+    for method, m in matchings.items():
+        for i, j in m.pairs:
+            rows.append({"method": method, "student_a": ids[i], "student_b": ids[j],
+                         "gender": genders[i], "c_score": float(C[i, j]),
+                         "w_weight": float(W[i, j])})
+    return pd.DataFrame(rows)
+
+
+def write_artifacts(out, cohort, matchings):
+    """Save the extra tables the figure script reads, next to the Phase 1 tables."""
+    out = Path(out)
+    cohort[COHORT_COLUMNS].to_csv(out / "cohort.csv", index=False)
+    pairs_table(cohort, matchings).to_csv(out / "pairs.csv", index=False)
+    cluster_table(cohort).to_csv(out / "clusters.csv", index=False)
 
 
 def main():
@@ -152,23 +212,32 @@ def main():
     ap.add_argument("--tag", default="fake", help="results go to results/<tag>/")
     ap.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     ap.add_argument("--sizes", default="100,300,1000", help="simulated cohort sizes for the speed test")
+    ap.add_argument("--single-rooms", type=parse_single_rooms, default={},
+                    metavar="GENDER=COUNT[,GENDER=COUNT]",
+                    help='single rooms per gender, e.g. "Male=3,Female=2"')
+    ap.add_argument("--figures", action="store_true",
+                    help="also redraw figures F1-F10 after saving the tables")
     args = ap.parse_args()
     out = Path("results") / args.tag
     out.mkdir(parents=True, exist_ok=True)
     pd.set_option("display.width", 160)
     pd.set_option("display.max_columns", None)
 
+    progress.reset()
     cohort, log = clean(encode(load_responses(args.csv)))
     print(format_log(log))
     not_paired = int((~cohort["poolable"]).sum())
     print(f"Not paired (gender 'Prefer not to say'): {not_paired}")
-    print(f"Wrote a self-description: {int(cohort['has_text'].sum())} of {len(cohort)}\n")
+    print(f"Wrote a self-description: {int(cohort['has_text'].sum())} of {len(cohort)}")
+    if args.single_rooms:
+        print(f"Single rooms requested: {args.single_rooms}")
+    print()
     pd.DataFrame(log, columns=["step", "removed", "left"]).to_csv(out / "cleaning.csv", index=False)
 
     # 1. Main comparison of A, B and C on the survey cohort.
     rows, matchings = [], {}
     for name, fn in METHODS.items():
-        m, secs = timed(fn, cohort)
+        m, secs = timed(lambda: fn(cohort, single_rooms=args.single_rooms))
         check_valid(m, cohort)
         matchings[name] = m
         rows.append({"method": name, **summarise(m, cohort, args.threshold), "seconds": secs,
@@ -182,7 +251,7 @@ def main():
     # 2. Ablations of C.
     ab_rows = []
     for name, kw in ABLATIONS.items():
-        m = match_c(cohort, **kw)
+        m = match_c(cohort, single_rooms=args.single_rooms, **kw)
         check_valid(m, cohort)
         ab_rows.append({"setting": name, **summarise(m, cohort, args.threshold)})
     ab = pd.DataFrame(ab_rows)
@@ -213,7 +282,7 @@ def main():
     for n in [int(x) for x in args.sizes.split(",")]:
         sim = simulate(cohort, n)
         for name, fn in METHODS.items():
-            m, secs = timed(fn, sim)
+            m, secs = timed(lambda: fn(sim))
             check_valid(m, sim)
             sim_rows.append({"students": len(sim), "method": name,
                              **summarise(m, sim, args.threshold), "seconds": secs})
@@ -224,12 +293,20 @@ def main():
     print(sim_tab[["students", "method", "mean_score", "lowest_score", "share_good", "seconds"]]
           .round(3).to_string(index=False))
 
+    # 6. Extra tables for the figures, the per-step counts and the metadata.
+    write_artifacts(out, cohort, matchings)
+    progress.write_csv(out / "progress.csv")
     meta = {"source": args.csv, "threshold": args.threshold, "after_cleaning": len(cohort),
             "not_paired": not_paired, "with_text": int(cohort["has_text"].sum()),
             "text_method": matchings["C (max-weight matching)"].info.get("text_method"),
-            "ratings": rc}
+            "single_rooms": args.single_rooms, "ratings": rc}
     (out / "summary.json").write_text(json.dumps(meta, indent=2))
     print(f"\nSaved tables to {out}/")
+
+    if args.figures:
+        from .figures import draw_all
+        paths = draw_all(results_dir=out, out_dir=Path("figures") / args.tag)
+        print(f"Redrew {len(paths)} figures in figures/{args.tag}/")
 
 
 if __name__ == "__main__":
