@@ -46,6 +46,22 @@ py -3.12 -m venv .venv
 macOS / Linux:
 
 ```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m roommate.text --download                           # once: fetch the local text model (~90 MB)
+.venv/bin/python -m roommate.fake --n 100                              # make practice data
+.venv/bin/python -m roommate.run data/fake/fake_responses.csv --method C   # pairs from one method (A, B or C)
+.venv/bin/python -m roommate.evaluate data/fake/fake_responses.csv --tag fake   # every measurement, saved to results/fake/
+.venv/bin/python -m pytest                                              # run the checks
+```
+
+## What the AI does
+
+- **A (baseline):** a hand-made compatibility score, then greedy pairing.
+- **B:** unsupervised learning (K-Means) groups similar students, then pairs inside groups.
+- **C (main):** language understanding (a local neural text model compares self-descriptions by meaning) plus search and optimisation (Edmonds' algorithm finds the best overall pairing), weighted by intended length of stay.
+- **Extensions:** supervised learning of which habits matter most, from students' own ratings (tested on held-out respondents); unusual-response detection with an Isolation Forest; "roommate types" found by K-Means.
+
+For real data: in the Google Sheet linked to the form, use File → Download → CSV, save it to `data/raw/` (never committed), and pass that path instead.
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m roommate.text --download

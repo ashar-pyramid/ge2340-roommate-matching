@@ -22,4 +22,5 @@ __pycache__/
 
 # Generated output, rebuilt with `python -m roommate.evaluate` / `roommate.figures`.
 results/
+models/
 figures/

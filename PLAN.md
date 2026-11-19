@@ -49,6 +49,16 @@ For each feature k (bedtime, waketime, tidiness, cleaning, silence, study_groups
 - Run `networkx.max_weight_matching(G, maxcardinality=True)` separately for each gender.
 - Single rooms: add one dummy node per single room, joined to every student with weight 0. A student matched to a dummy gets the single room.
 
+**AI elements in C (say this clearly in the report and video):** C is not "AI only for the text". It combines (1) language understanding: a local neural sentence-embedding model compares self-descriptions by meaning; (2) search and optimisation: Edmonds' algorithm searches an enormous space of possible pairings for the best one; (3) learning: the pair-score weights can be learned from students' own ratings (4b). B adds unsupervised learning (K-Means).
+
+## 4b. AI extensions (added 19 Nov, after a group discussion)
+
+These extend Phase 1; nothing promised in Phase 1 is dropped. The original C with fixed equal weights stays the pre-registered main method.
+
+1. **Learned weights** (`roommate/learn.py`, supervised learning). For every rating a respondent gave a profile, we know the 9 per-question similarities. Fit `rating ≈ a + Σ b_k · sim_k` with non-negative least squares; learned weights `w_k = b_k / Σ b_k` show which habits matter most to students. Judged fairly: 5-fold cross-validation split by respondent, repeated 5 times, comparing learned vs equal weights on the *same held-out people*. Bootstrap over respondents (300 refits) gives a 90% range for each weight. Then run "C (learned weights)" and compare it with C. With ~100 respondents the weights will be rough; if learned C is not better, we report that.
+2. **Unusual-response detection** (`roommate/anomaly.py`, unsupervised). An Isolation Forest (expected share of unusual responses fixed at 5%) runs on all consented responses before the trap questions are applied, so we can report how well it agrees with the traps. Flags never remove anyone from the main results (cleaning rules were fixed in advance); one extra comparison shows C with flagged responses also removed.
+3. **Roommate types** (`roommate/roommate_types.py`, unsupervised). K-Means on all paired-eligible respondents; each cluster is named by the answers where it differs most from the average student (e.g. "early riser, early bedtime, dislikes noise"). A descriptive finding for the slides.
+
 ## 5. Evaluation (what Phase 1 promised)
 
 | Measure | Where |
@@ -61,6 +71,9 @@ For each feature k (bedtime, waketime, tidiness, cleaning, silence, study_groups
 | Results broken down by intended stay | Table or figure |
 | Runtime for 100, 300, 1,000 students | Scale figure |
 | Worst pairs and failure cases | Discussion |
+| Learned weights with 90% ranges; held-out agreement learned vs equal; C (learned weights) row | Results (extension) |
+| Isolation Forest flags vs trap questions; C with flagged responses removed | Data / Discussion |
+| Roommate types (cluster sizes and descriptions) | Results or slides |
 
 - **Threshold τ** is fixed before running on real data. *(Group to decide; suggestion: 0.7.)*
 - **Profiles A–E encoded with the same scales** (group to confirm):
@@ -91,6 +104,9 @@ For each feature k (bedtime, waketime, tidiness, cleaning, silence, study_groups
 | F8 | Speed | Runtime of A, B, C for 100, 300 and 1,000 students | Slides |
 | F9 | Matching picture | A small group of students drawn as a network, with C's chosen pairs highlighted | Slides, demo |
 | F10 | Clusters | Approach B's K-Means groups drawn in 2-D | Slides |
+| F11 | What matters to students | Learned weight per question with its 90% range, next to the equal weight | Report §4, slides |
+| F12 | Roommate types | The K-Means types with their size and description | Slides |
+| F13 | Unusual responses | Isolation Forest score per response, trap failures highlighted | Slides or Discussion |
 
 The report has room for about 3 figures plus 1–2 tables (4–6 pages); the slides can use most of them.
 
@@ -102,9 +118,10 @@ A small Streamlit app: load a cohort CSV (fake or anonymised real), choose appro
 
 | By | Done |
 |---|---|
-| 19 Nov | Fake data generator, loading/encoding, cleaning, c_ij, Approach A |
-| 21 Nov | Approaches B and C, text term, evaluation script running end-to-end on fake data |
-| 22 Nov | Demo app; figures F1–F10 drawn from fake data; weights w_k and threshold τ committed |
+| 17 Nov ✅ | Fake data generator, loading/encoding, cleaning, c_ij, Approach A; Approaches B and C, text term, evaluation end-to-end on fake data |
+| 19 Nov ✅ | AI extensions: learned weights, unusual-response detection, roommate types |
+| 21 Nov | Figures F1–F13 drawn from fake data; weights w_k and threshold τ committed |
+| 22 Nov | Demo app |
 | 24 Nov | Survey closed; rerun everything on real data; final tables and figures |
 | 25 Nov | Code frozen; README updated with how to run |
 
