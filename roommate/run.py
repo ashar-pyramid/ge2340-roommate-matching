@@ -1,19 +1,21 @@
 """Load, clean and match a cohort, then print the pairs and a short summary.
 
-Usage:  python -m roommate.run data/fake/fake_responses.csv --method A
+Usage:
+    python -m roommate.run data/fake/fake_responses.csv --method A
+    python -m roommate.run data/raw/responses.csv --method C --single-rooms "Male=3,Female=2"
 """
 
 import argparse
 
 import numpy as np
 
-from . import schema as S
+from . import progress, schema as S
 from .approach_a import match_a
 from .approach_b import match_b
 from .approach_c import match_c
 from .clean import clean, format_log
 from .load import encode, feature_matrix, load_responses
-from .matching import check_valid
+from .matching import check_valid, parse_single_rooms
 from .scoring import explain_pair, pair_scores
 
 METHODS = {"A": match_a, "B": match_b, "C": match_c}
@@ -36,13 +38,24 @@ def main():
     ap.add_argument("--method", choices=sorted(METHODS), default="A")
     ap.add_argument("--threshold", type=float, default=0.7)
     ap.add_argument("--show", type=int, default=10, help="how many pairs to print")
+    ap.add_argument("--single-rooms", type=parse_single_rooms, default={},
+                    metavar="GENDER=COUNT[,GENDER=COUNT]",
+                    help='single rooms per gender, e.g. "Male=3,Female=2"')
+    ap.add_argument("--no-text", action="store_true",
+                    help="run approach C without the free-text term (A and B ignore it)")
+    ap.add_argument("--log", default=None, help="also save the per-step counts to this CSV")
     args = ap.parse_args()
 
+    progress.reset()
     cohort, log = clean(encode(load_responses(args.csv)))
     print(format_log(log))
     print(f"Not paired (gender 'Prefer not to say'): {int((~cohort['poolable']).sum())}\n")
 
-    matching = METHODS[args.method](cohort)
+    if args.method == "C":
+        matching = match_c(cohort, single_rooms=args.single_rooms, use_text=not args.no_text)
+        print(f"Text term: {'off' if args.no_text else 'on'}\n")
+    else:
+        matching = METHODS[args.method](cohort, single_rooms=args.single_rooms)
     check_valid(matching, cohort)
     X = feature_matrix(cohort)
     C = pair_scores(X)
@@ -61,6 +74,11 @@ def main():
     s = summarise(matching, C, args.threshold)
     print(f"\nPairs {s['pairs']}, singles {s['singles']}, mean score {s['mean']:.3f}, "
           f"lowest {s['lowest']:.3f}, share >= {args.threshold}: {s['share_good']:.0%}")
+
+    print("\nPer-step counts:")
+    print(progress.format_table())
+    if args.log:
+        print(f"\nSaved the counts to {progress.write_csv(args.log)}")
 
 
 if __name__ == "__main__":
