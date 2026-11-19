@@ -41,7 +41,7 @@ The survey is anonymous. Real responses are **not** stored in this repository. N
 
 ## Setup
 
-**Python 3.12 is required on this machine.** Python 3.15 does not have compatible wheels for this stack (scikit-learn, torch, sentence-transformers). The pinned versions in `requirements.txt` are the ones the test suite passes with.
+**Use Python 3.12–3.14.** Tested with Python 3.12 on Windows and 3.14 on macOS; Python 3.15 does not have compatible wheels for this stack yet (scikit-learn, torch, sentence-transformers). The pinned versions in `requirements.txt` are the ones the test suite passes with.
 
 Windows (PowerShell), from the repository folder:
 

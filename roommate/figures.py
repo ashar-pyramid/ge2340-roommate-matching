@@ -248,7 +248,8 @@ def _f2_who_answered(tables, summary, out_dir):
     if cleaning.empty:
         _placeholder(ax, "cleaning.csv is missing or empty")
     else:
-        steps = cleaning[cleaning["step"] != "Responses received"]
+        # "Free text anonymised" edits text but never removes anyone, so it is not a removal reason.
+        steps = cleaning[~cleaning["step"].isin(["Responses received", "Free text anonymised"])]
         removed = steps["removed"].to_numpy(dtype=int)
         y = np.arange(len(steps))
         ax.barh(y, removed, color="#e15759", height=0.62)
@@ -716,10 +717,15 @@ def _f12_roommate_types(tables, summary, out_dir):
         tab = types.sort_values("students", ascending=False).reset_index(drop=True)
         columns = [name for name in S.FEATURE_NAMES if name in tab.columns]
         means = tab[columns].to_numpy(dtype=float)
-        spread = means.std(axis=0)
-        spread[spread == 0] = 1
-        z = (means - means.mean(axis=0)) / spread
-        limit = max(abs(float(np.nanmin(z))), abs(float(np.nanmax(z))), 0.5)
+        # Colour = how far each type is from the average student, in answer points on a
+        # 1-5 scale (temperature's 1-3 scale is stretched to match). Comparing types only
+        # with each other would paint every cell fully red or blue when there are 2 types,
+        # making a 0.3-point difference look as strong as a 2-point one.
+        sizes = tab["students"].to_numpy(dtype=float)
+        overall = (means * sizes[:, None]).sum(axis=0) / sizes.sum()
+        span = np.array([S.FEATURES[c][3] - S.FEATURES[c][2] for c in columns], dtype=float)
+        z = (means - overall) * (4.0 / span)
+        limit = max(abs(float(np.nanmin(z))), abs(float(np.nanmax(z))), 1.0)
         ax.grid(False)
         image = ax.imshow(z, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
         ax.set_xticks(range(len(columns)),
@@ -732,7 +738,7 @@ def _f12_roommate_types(tables, summary, out_dir):
                 ax.text(j, i, f"{means[i, j]:.1f}", ha="center", va="center", fontsize=7.5,
                         color="white" if abs(z[i, j]) > 0.65 * limit else "#1f2937")
         colourbar = fig.colorbar(image, ax=ax, fraction=0.03, pad=0.02)
-        colourbar.set_label("standardised mean answer (z across types)")
+        colourbar.set_label("difference from the average student\n(answer points, 1-5 scale)")
         ax.set_title("F12 Roommate types found by K-Means "
                      "(mean lifestyle answer per type)")
         ax.text(0.5, -0.3, "K-Means on the 9 lifestyle answers; each type is named by the "

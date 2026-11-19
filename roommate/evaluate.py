@@ -366,9 +366,10 @@ def main(argv=None):
     for name, kw in ablation_settings(ai["text"]).items():
         m = match_c(cohort, single_rooms=args.single_rooms, **kw)
         check_valid(m, cohort)
+        # Same yardstick for every row (the full objective, as in the main table), so the
+        # total_weight_w column can be compared across settings.
         ab_rows.append({"setting": name,
-                        **summarise(m, cohort, args.threshold,
-                                    use_text=bool(kw.get("use_text", True)))})
+                        **summarise(m, cohort, args.threshold, use_text=ai["text"])})
         for i, j in m.pairs:
             ab_pair_rows.append({"setting": name, "student_a": ids_ablation[i],
                                  "student_b": ids_ablation[j],

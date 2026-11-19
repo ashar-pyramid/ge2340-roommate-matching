@@ -15,7 +15,7 @@ from reportlab.platypus import (KeepTogether, ListFlowable, ListItem, Paragraph,
 
 OUT = Path(__file__).resolve().parents[1] / "GE2340_Group25_Code_Overview.pdf"
 REPO = "https://github.com/ashar-pyramid/ge2340-roommate-matching"
-DATE = "Thu 19 Nov 2026"
+DATE = "Fri 20 Nov 2026"
 
 NAVY = colors.HexColor("#1F3A68")
 LIGHT = colors.HexColor("#E8EEF7")
@@ -98,7 +98,7 @@ story = [
       "'Before 11 PM' = 1 up to 'After 2 AM' = 5; temperature 'Cooler' = 1 to 'Warmer' = 3; 1 to 5 scale questions "
       "keep their number. Each student gets an anonymous ID (S001, S002, ...); no names or IDs are stored."),
     Spacer(1, 4),
-    P("<b>Cleaning.</b> A response is removed if the person did not consent, failed the attention question, "
+    P("<b>Cleaning.</b> Names, emails, phone numbers and IDs are stripped from the free text. A response is removed if the person did not consent, failed the attention question, "
       "contradicted themselves on tidiness, or submitted twice. Every removal is counted for the report. "
       "'Prefer not to say' respondents are kept for the ratings check but not paired."),
     Spacer(1, 4),
@@ -171,15 +171,20 @@ story = [
         ["roommate_types.py", "Names the K-Means roommate types."],
         ["matching.py", "Shared tools: per-gender runs, single rooms, validity checks."],
         ["run.py, evaluate.py", "One command for pairs; one command for every measurement (saved as tables)."],
-        ["tests/", "27 automatic checks, all passing; e.g. C matches a brute-force search, learning recovers a "
-                   "known rule, nobody is placed twice, no mixed-gender pairs."],
+        ["figures.py", "Draws all 13 charts (PNG for slides + one combined PDF) from the saved results."],
+        ["demo_app.py", "The demo web page for the video: choose A, B or C, see pairs, reasons and the AI extras."],
+        ["progress.py, delete_data.py", "Step-by-step row counts for the report; deletes real data after the course."],
+        ["tests/", "77 automatic checks, all passing; e.g. C matches a brute-force search, learning recovers a "
+                   "known rule, nobody is placed twice, no mixed-gender pairs, names and IDs are removed from text."],
     ], [52 * mm, 118 * mm]),
 
-    P("Coming next", h2),
+    P("Status and what is left", h2),
     bullets([
-        "Charts for the report and slides (about 13 planned), drawn automatically from the results.",
-        "A small demo page for the video: load students, choose A, B or C, see the pairs and reasons.",
-        "On about 24 Nov: rerun everything on the real survey responses with one command.",
+        "The code is complete: methods A, B, C, the AI extensions, all 13 charts (checked against the result "
+        "tables on 20 Nov) and the demo page. Equal weights and a good-pair score of 0.7 are fixed as defaults.",
+        "Before 23 Nov: one dry run on the current survey export, only to check the file format.",
+        "24 to 25 Nov: run everything on the real survey responses with one command, and redraw the charts.",
+        "Then the report, slides and video use those real tables and charts.",
     ]),
 
     KeepTogether([

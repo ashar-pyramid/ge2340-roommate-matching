@@ -22,7 +22,7 @@ Each step writes its counts (rows in, rows out, reason) to a log, so the report 
 
 - **Real data:** CSV export of the linked Google Sheet, saved to `data/raw/` (git-ignored). Encoding of every answer: see `survey/questions.md`.
 - **Fake data:** `roommate/fake.py` generates N made-up respondents with the same columns, saved to `data/fake/`. Used only for building and testing. Never reported as results.
-- **Simulated cohort (for scale):** resample rows of the cleaned real data per gender to N = 300 and 1,000, then randomly shift each answer by ±1 with a small probability so the copies are not identical. The simulated cohort has no free text, so C runs questionnaire-only on it. *(Group to confirm the shift probability.)*
+- **Simulated cohort (for scale):** resample rows of the cleaned real data per gender to N = 300 and 1,000, then randomly shift each answer by ±1 with a small probability so the copies are not identical. The simulated cohort has no free text, so C runs questionnaire-only on it. Shift probability: 0.2 (fixed).
 
 ## 3. Pair score c_ij (Approach A, and part of C)
 
@@ -31,7 +31,7 @@ For each feature k (bedtime, waketime, tidiness, cleaning, silence, study_groups
     sim_k(i, j) = 1 - |x_ik - x_jk| / (max_k - min_k)        (in [0, 1])
     c_ij        = sum_k w_k * sim_k(i, j)  with sum_k w_k = 1  (in [0, 1])
 
-- **Weights w_k are fixed and committed to the repo before anyone looks at the profile ratings**, so the Spearman check stays independent. *(Group to decide: equal weights, or extra weight on sleep and tidiness.)*
+- **Weights w_k are fixed and committed to the repo before anyone looks at the profile ratings**, so the Spearman check stays independent. **Decided (20 Nov): equal weights** — all 9 questions count 1/9. This is the default in `roommate/scoring.py`.
 - "Top contributing features" for a pair = the features with the highest and lowest w_k · sim_k, shown next to each pair.
 
 ## 4. Approaches
@@ -75,8 +75,8 @@ These extend Phase 1; nothing promised in Phase 1 is dropped. The original C wit
 | Isolation Forest flags vs trap questions; C with flagged responses removed | Data / Discussion |
 | Roommate types (cluster sizes and descriptions) | Results or slides |
 
-- **Threshold τ** is fixed before running on real data. *(Group to decide; suggestion: 0.7.)*
-- **Profiles A–E encoded with the same scales** (group to confirm):
+- **Threshold τ = 0.7 (decided 20 Nov)**, fixed before running on real data. It is the default on every command (`--threshold` can change it for a sensitivity check).
+- **Profiles A–E encoded with the same scales** (as in `roommate/schema.py`):
 
 | Profile | bedtime | waketime | tidiness | cleaning | silence | study_groups | guests | noise_ok | temperature |
 |---|---|---|---|---|---|---|---|---|---|
@@ -120,17 +120,16 @@ A small Streamlit app: load a cohort CSV (fake or anonymised real), choose appro
 |---|---|
 | 17 Nov ✅ | Fake data generator, loading/encoding, cleaning, c_ij, Approach A; Approaches B and C, text term, evaluation end-to-end on fake data |
 | 19 Nov ✅ | AI extensions: learned weights, unusual-response detection, roommate types |
-| 21 Nov | Figures F1–F13 drawn from fake data; weights w_k and threshold τ committed |
-| 22 Nov | Demo app |
+| 19 Nov ✅ | Figures F1–F13, demo app, privacy redaction, data deletion, per-step logs, AI on/off switches (SI Yik Him, PRs #1–#2) |
+| 20 Nov ✅ | Charts checked against the result tables (F12 colour scale and F2 fixed; ablation total weight made comparable); demo checked; equal weights and τ = 0.7 confirmed as defaults |
 | 24 Nov | Survey closed; rerun everything on real data; final tables and figures |
 | 25 Nov | Code frozen; README updated with how to run |
 
-## 9. Open decisions (group)
+## 9. Decisions (settled 20 Nov)
 
-- Weights w_k (before looking at ratings).
-- Threshold τ.
-- Shift probability for the simulated cohort.
-- Who owns which part of the code (for the contribution statement).
+- Weights w_k: equal (1/9 each).
+- Threshold τ: 0.7.
+- Shift probability for the simulated cohort: 0.2.
 
 ## 10. Rules we follow
 

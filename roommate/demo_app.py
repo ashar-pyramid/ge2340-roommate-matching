@@ -246,19 +246,19 @@ def main():
     good_col.metric("Share of good pairs", f"{summary['share_good']:.0%}")
 
     st.subheader(f"Pairs from approach {method}")
-    st.dataframe(pairs, use_container_width=True)
+    st.dataframe(pairs, width="stretch")
 
     st.subheader("Top contributing features")
     st.write("`match_on` lists the two features that fit best; "
              "`differ_on` the two that differ most.")
     st.dataframe(pairs[["student_a", "student_b", "match_on", "differ_on"]],
-                 use_container_width=True)
+                 width="stretch")
 
     if learned is not None:
         st.subheader("What matters to students (learned weights)")
         st.write("Weights learned from the 1-5 profile ratings with non-negative least "
                  "squares, compared with the equal weights used by default.")
-        st.dataframe(learned["table"].round(3), use_container_width=True)
+        st.dataframe(learned["table"].round(3), width="stretch")
         st.bar_chart(learned["table"].set_index("question")[["learned_weight", "equal_weight"]])
         cvs = learned["cv_summary"]
         st.caption(f"Held-out agreement with the ratings (Spearman, mean of {cvs['folds']} "
@@ -270,7 +270,7 @@ def main():
     comparison = compare_methods(cohort, single_rooms, threshold, weights=weights,
                                  use_text=use_text)
     st.bar_chart(comparison.set_index("method")[["mean_score", "lowest_score", "share_good"]])
-    st.dataframe(comparison.round(3), use_container_width=True)
+    st.dataframe(comparison.round(3), width="stretch")
 
     if show_types:
         st.subheader("Roommate types (K-Means)")
@@ -279,7 +279,7 @@ def main():
         except Exception as error:  # a section that fails should not hide the rest of the page
             st.warning(f"Could not describe roommate types: {error}")
         else:
-            st.dataframe(types_table.round(2), use_container_width=True)
+            st.dataframe(types_table.round(2), width="stretch")
 
     if show_anomaly:
         st.subheader("Unusual responses (Isolation Forest)")
@@ -298,7 +298,7 @@ def main():
             st.caption(f"The flags caught {share_text} of the failed trap questions. "
                        "They never remove anyone from the main results; they are reported here.")
             st.dataframe(flagged.sort_values("anomaly_score", ascending=False).round(3),
-                         use_container_width=True)
+                         width="stretch")
 
 
 if __name__ == "__main__":

@@ -11,4 +11,4 @@ pytest==9.2.0
 sentence-transformers==6.3.0
 
 # Only needed for the demo app (roommate/demo_app.py), not for the pipeline.
-streamlit>=1.40,<2
+streamlit>=1.50,<2

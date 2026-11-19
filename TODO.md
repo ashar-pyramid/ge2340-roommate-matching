@@ -55,7 +55,7 @@ Nothing from the previous gap list is still open.
 | Status | Missing item | Evidence | When |
 |---|---|---|---|
 | [ ] | **Run on real survey data** | Only `data/fake/` exists; there is no `data/raw/` yet. The pipeline is ready: `python -m roommate.evaluate data/raw/<file>.csv --tag real` then `python -m roommate.figures --tag real`. | Survey closes 23 Nov; run 24-25 Nov |
-| [ ] | **Roles and ownership** | The 17 Nov progress PDF says "Roles: Not agreed yet". The contribution statement depends on this. | Overdue (was due 17-18 Nov) |
+| [ ] | **Dry run on the real survey export** | Export the current responses from the Google Sheet (File → Download → CSV) into `data/raw/` and run `roommate.evaluate` once, to catch any column-name or answer-format surprise before the survey closes. Do not look at the profile-rating results yet; this is only a format check. | As soon as possible (before 23 Nov) |
 | [ ] | **Public GitHub repository** | The progress PDF says the repo is private and "must be made public before submission". The remote is `github.com/ashar-pyramid/ge2340-roommate-matching` and it is still private (GitHub returns 404 to an anonymous request). | Before submission |
 | [ ] | **Phase 2 report** | No Phase 2 report exists. `Phase1_Template.tex` is still the Phase 1 template with placeholder authors. The body text is group-written (AI-assisted coding is allowed, the report text is not). The course style file is in `doc/ge2340_project.sty` and the build command is in the README. | 22-26 Nov |
 | [ ] | **Slides, video, contribution statement** | None present. Phase 2 requires a slides PDF matching the video, a 12-15 minute video with every member speaking, and a signed contribution statement totalling 100%. | 26-29 Nov |
@@ -110,3 +110,12 @@ As of **19 Nov**, these are still on schedule and should not be marked "missing"
 | `python -c "import roommate.demo_app"` with streamlit absent | imports (streamlit is optional) |
 
 The fake-data numbers above are practice only and must never be reported as findings.
+
+## 5. Review on 20 Nov (charts and demo)
+
+- All 13 charts checked against the saved result tables: the numbers match.
+- Fixed F12: colours compared the types only with each other, so with 2 types every cell was fully red or blue and a 0.3-point difference looked as strong as a 2-point one. Colours now show each type's difference from the average student in answer points.
+- Fixed F2: the "Free text anonymised" step is no longer drawn as a removal reason (it removes nobody).
+- Fixed the ablation table: `total_weight_w` was measured with a different objective on each row, so the totals could not be compared (C without text appeared to beat C full). Every row now uses the same objective as the main table.
+- Demo app checked headlessly (Streamlit AppTest): runs and shows every section with no errors. Replaced the retiring `use_container_width` setting with `width="stretch"` so a newer Streamlit cannot break the demo before recording; `requirements.txt` now asks for `streamlit>=1.50`.
+- Decisions settled: equal weights and good-pair threshold 0.7 (both already the defaults).
