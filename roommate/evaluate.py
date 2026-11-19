@@ -18,7 +18,10 @@ from scipy.stats import spearmanr
 from . import schema as S
 from .approach_a import match_a
 from .approach_b import match_b
+from .anomaly import agreement, flag_unusual
 from .approach_c import edge_weights, match_c
+from .learn import learn
+from .roommate_types import roommate_types
 from .clean import clean, format_log
 from .load import encode, feature_matrix, load_responses, profile_matrix
 from .matching import check_valid
@@ -158,7 +161,8 @@ def main():
     pd.set_option("display.width", 160)
     pd.set_option("display.max_columns", None)
 
-    cohort, log = clean(encode(load_responses(args.csv)))
+    encoded = encode(load_responses(args.csv))
+    cohort, log = clean(encoded)
     print(format_log(log))
     not_paired = int((~cohort["poolable"]).sum())
     print(f"Not paired (gender 'Prefer not to say'): {not_paired}")
@@ -178,6 +182,43 @@ def main():
     print("Main comparison (pair scores are the questionnaire score c_ij):")
     print(main_tab.round(3).to_string(index=False), "\n")
     print("Text score method:", matchings["C (max-weight matching)"].info.get("text_method"), "\n")
+
+    # 1b. Learned weights: what students' ratings say matters, judged on held-out respondents.
+    learned = learn(cohort)
+    learned["table"].to_csv(out / "learned_weights.csv", index=False)
+    learned["cv"].to_csv(out / "learned_cv.csv", index=False)
+    print("Learned weights (90% range from bootstrap over respondents):")
+    print(learned["table"].round(3).to_string(index=False))
+    cvs = learned["cv_summary"]
+    print(f"Held-out agreement with ratings (Spearman, mean of {cvs['folds']} folds): "
+          f"learned {cvs['spearman_learned_mean']:.3f} vs equal {cvs['spearman_equal_mean']:.3f}; "
+          f"learned better in {cvs['learned_better_share']:.0%} of folds")
+    m_learned = match_c(cohort, weights=learned["weights"])
+    check_valid(m_learned, cohort)
+    row = {"method": "C (learned weights)", **summarise(m_learned, cohort, args.threshold)}
+    main_tab = pd.concat([main_tab, pd.DataFrame([row])], ignore_index=True)
+    main_tab.to_csv(out / "main_comparison.csv", index=False)
+    print("C with learned weights (scored with the fixed equal-weight c_ij):")
+    print(pd.DataFrame([row]).round(3).to_string(index=False), "\n")
+
+    # 1c. Unusual responses (Isolation Forest), checked against the trap questions.
+    flagged = flag_unusual(encoded)
+    flagged[["student_id", "anomaly_score", "unusual", "failed_trap"]].to_csv(out / "unusual.csv", index=False)
+    agree = agreement(flagged)
+    print("Isolation Forest vs trap questions:", json.dumps(
+        {k: round(v, 3) if isinstance(v, float) else v for k, v in agree.items()}))
+    unusual_ids = set(flagged.loc[flagged["unusual"], "student_id"])
+    kept = cohort[~cohort["student_id"].isin(unusual_ids)].reset_index(drop=True)
+    m_kept = match_c(kept)
+    check_valid(m_kept, kept)
+    print(f"C after also removing flagged responses ({len(cohort) - len(kept)} more removed):",
+          json.dumps({k: round(v, 3) for k, v in summarise(m_kept, kept, args.threshold).items()}), "\n")
+
+    # 1d. Roommate types found by K-Means.
+    types_tab, _ = roommate_types(cohort)
+    types_tab.to_csv(out / "roommate_types.csv", index=False)
+    print("Roommate types (K-Means on lifestyle answers):")
+    print(types_tab[["type", "students", "share", "description"]].round(2).to_string(index=False), "\n")
 
     # 2. Ablations of C.
     ab_rows = []
@@ -227,7 +268,8 @@ def main():
     meta = {"source": args.csv, "threshold": args.threshold, "after_cleaning": len(cohort),
             "not_paired": not_paired, "with_text": int(cohort["has_text"].sum()),
             "text_method": matchings["C (max-weight matching)"].info.get("text_method"),
-            "ratings": rc}
+            "ratings": rc, "learned_weights": learned["weights"], "learned_cv": learned["cv_summary"],
+            "unusual_vs_traps": agree}
     (out / "summary.json").write_text(json.dumps(meta, indent=2))
     print(f"\nSaved tables to {out}/")
 
