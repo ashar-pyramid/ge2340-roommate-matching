@@ -4,6 +4,41 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+GENDER_ALIASES = {
+    "male": "Male", "m": "Male",
+    "female": "Female", "f": "Female",
+}
+
+
+def parse_single_rooms(spec):
+    """Parse a command line spec into the dict the matching functions take.
+
+    The spec is a comma separated list of gender=count, for example
+    "Male=3,Female=2" or "m=3,f=2". An empty spec means no single rooms.
+    Unknown genders and negative counts raise ValueError (argparse shows the message).
+    """
+    if not spec:
+        return {}
+    out = {}
+    for part in str(spec).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" not in part:
+            raise ValueError(f"expected gender=count, got {part!r}")
+        gender, _, count = part.partition("=")
+        key = GENDER_ALIASES.get(gender.strip().lower())
+        if key is None:
+            raise ValueError(f"unknown gender {gender.strip()!r}; use Male or Female")
+        try:
+            n = int(count)
+        except ValueError:
+            raise ValueError(f"count for {key} must be a whole number, got {count.strip()!r}") from None
+        if n < 0:
+            raise ValueError(f"count for {key} must not be negative")
+        out[key] = out.get(key, 0) + n
+    return out
+
 
 @dataclass
 class Matching:

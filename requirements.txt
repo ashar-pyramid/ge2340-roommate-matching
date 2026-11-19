@@ -1,8 +1,14 @@
-numpy
-pandas
-scikit-learn
-networkx
-scipy
-matplotlib
-pytest
-sentence-transformers
+# Pinned to the versions the group's Python 3.12 environment runs and that the
+# test suite passes with (see README.md: Python 3.12 is required on this machine,
+# because newer Python versions lack compatible wheels for these packages).
+numpy==2.5.5
+pandas==3.1.1
+scikit-learn==1.9.1
+networkx==3.7
+scipy==1.18.1
+matplotlib==3.11.2
+pytest==9.2.0
+sentence-transformers==6.3.0
+
+# Only needed for the demo app (roommate/demo_app.py), not for the pipeline.
+streamlit>=1.40,<2

@@ -6,10 +6,9 @@ Pair score:          c_ij = sum_k w_k * sim_k(i, j), with weights summing to 1.
 
 import numpy as np
 
-from . import schema as S
+from . import progress, schema as S
 
-# Weights must be fixed (and committed) before anyone looks at the profile ratings.
-# Default: all 9 features count equally. The group can change this before 24 Nov.
+# Default: all nine features count equally. Pass weights=... to use other weights.
 DEFAULT_WEIGHTS = {name: 1.0 for name in S.FEATURE_NAMES}
 
 
@@ -35,6 +34,8 @@ def feature_similarities(X, Y=None):
 def pair_scores(X, Y=None, weights=None):
     """Matrix of pair scores c. With one argument, c[i, j] compares students i and j."""
     # clip only removes floating-point rounding such as 1.0000000000000002
+    if Y is None:
+        progress.record("pair scores", students=len(X), pairs=len(X) * (len(X) - 1) // 2)
     return np.clip(feature_similarities(X, Y) @ weight_vector(weights), 0.0, 1.0)
 
 

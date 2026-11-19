@@ -9,6 +9,7 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
 
+from . import progress
 from .load import feature_matrix
 from .matching import Matching, by_gender, drop_worst_pairs, greedy_pairs, n_pairs_for
 from .scoring import pair_scores
@@ -64,4 +65,6 @@ def match_b(cohort, weights=None, single_rooms=None, seed=0):
         return drop_worst_pairs(result, C, n_pairs_for(len(members), n_single))
 
     out = by_gender(cohort, per_pool, single_rooms)
+    progress.record("match B", pairs=len(out.pairs), singles=len(out.singles),
+                    clusters=out.info.get("clusters"), leftovers=out.info.get("leftovers"))
     return out
