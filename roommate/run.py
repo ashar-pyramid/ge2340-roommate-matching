@@ -41,6 +41,8 @@ def main():
     ap.add_argument("--single-rooms", type=parse_single_rooms, default={},
                     metavar="GENDER=COUNT[,GENDER=COUNT]",
                     help='single rooms per gender, e.g. "Male=3,Female=2"')
+    ap.add_argument("--no-text", action="store_true",
+                    help="run approach C without the free-text term (A and B ignore it)")
     ap.add_argument("--log", default=None, help="also save the per-step counts to this CSV")
     args = ap.parse_args()
 
@@ -49,7 +51,11 @@ def main():
     print(format_log(log))
     print(f"Not paired (gender 'Prefer not to say'): {int((~cohort['poolable']).sum())}\n")
 
-    matching = METHODS[args.method](cohort, single_rooms=args.single_rooms)
+    if args.method == "C":
+        matching = match_c(cohort, single_rooms=args.single_rooms, use_text=not args.no_text)
+        print(f"Text term: {'off' if args.no_text else 'on'}\n")
+    else:
+        matching = METHODS[args.method](cohort, single_rooms=args.single_rooms)
     check_valid(matching, cohort)
     X = feature_matrix(cohort)
     C = pair_scores(X)

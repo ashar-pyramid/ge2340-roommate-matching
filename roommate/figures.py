@@ -1,12 +1,19 @@
-"""Draw figures F1-F10 from the tables saved by roommate/evaluate.py.
+"""Draw figures F1-F13 from the tables saved by roommate/evaluate.py.
 
 Usage:
     python -m roommate.figures --tag fake
     python -m roommate.figures --tag real --results results/real --out figures/real
+    python -m roommate.figures --tag fake --threshold 0.8   # another good-pair line
 
-Every figure is drawn twice, as PNG (slides) and PDF (report), under figures/<tag>/.
-The script only reads results/<tag>/ tables, so one command redraws all ten figures
-once the real survey data has been evaluated.
+Every figure is saved as a PNG (slides) under figures/<tag>/, and all thirteen are
+combined into one PDF (report) at figures/<tag>/all_figures.pdf. The script only
+reads results/<tag>/ tables, so one command redraws all thirteen figures once the
+real survey data has been evaluated.
+
+The good-pair threshold comes from the evaluation run by default; --threshold
+overrides it for the figure marks and recomputes the threshold-dependent measures
+(F4 main comparison, F7 ablations) from the saved pair scores, so the bars and the
+line always agree.
 
 The fake-data tables only show that the code works; they are not findings.
 """
@@ -21,21 +28,25 @@ matplotlib.use("Agg")  # headless backend: set before pyplot is imported
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyBboxPatch, Patch
 
 from . import schema as S
 
-METHOD_ORDER = ["A (greedy)", "B (K-Means + greedy)", "C (max-weight matching)"]
+METHOD_ORDER = ["A (greedy)", "B (K-Means + greedy)", "C (max-weight matching)",
+                "C (learned weights)"]
 METHOD_COLORS = {
     "A (greedy)": "#4e79a7",
     "B (K-Means + greedy)": "#f28e2b",
     "C (max-weight matching)": "#59a14f",
+    "C (learned weights)": "#b07aa1",
 }
 METHOD_SHORT = {
     "A (greedy)": "A\n(greedy)",
     "B (K-Means + greedy)": "B\n(K-Means + greedy)",
     "C (max-weight matching)": "C\n(max-weight)",
+    "C (learned weights)": "C\n(learned weights)",
 }
 PROFILE_COLORS = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f"]
 CLUSTER_PALETTE = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f",
@@ -86,16 +97,24 @@ def _require_results(results_dir, data_hint):
         )
 
 
+# Set by draw_all while it collects the combined PDF; None when a figure is saved on
+# its own (then only the PNG is written).
+_PDF_PAGES = None
+
+
 def _save(fig, out_dir, name):
-    """Save one figure as PNG and PDF, close it, and return both paths."""
+    """Save one figure as PNG and add it as a page of the combined PDF.
+
+    Returns the PNG path. The combined PDF path is returned once by draw_all after
+    all figures have been drawn.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for ext in ("png", "pdf"):
-        path = out_dir / f"{name}.{ext}"
-        fig.savefig(path, dpi=150, bbox_inches="tight")
-        paths.append(path)
+    png = out_dir / f"{name}.png"
+    fig.savefig(png, dpi=150, bbox_inches="tight")
+    if _PDF_PAGES is not None:
+        _PDF_PAGES.savefig(fig, bbox_inches="tight")
     plt.close(fig)
-    return paths
+    return [png]
 
 
 def _placeholder(ax, message):
@@ -129,6 +148,27 @@ def _cluster_colours(labels):
             colours[label] = CLUSTER_PALETTE[k % len(CLUSTER_PALETTE)]
             k += 1
     return colours
+
+
+def apply_threshold(frame, per_pair, threshold, group_column):
+    """Recompute mean/lowest/share_good from the saved pair scores at `threshold`.
+
+    The evaluation tables store the measures computed with that run's threshold;
+    when the user asks for another threshold (figures --threshold), the saved pair
+    scores are enough to recompute them. Rows without saved pairs are left alone.
+    """
+    if frame.empty or per_pair.empty or "c_score" not in per_pair.columns:
+        return frame
+    out = frame.copy()
+    for index, row in out.iterrows():
+        scores = per_pair.loc[per_pair[group_column] == row[group_column], "c_score"]
+        scores = scores.to_numpy(dtype=float)
+        if not len(scores):
+            continue
+        out.at[index, "mean_score"] = float(scores.mean())
+        out.at[index, "lowest_score"] = float(scores.min())
+        out.at[index, "share_good"] = float((scores >= threshold).mean())
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -181,9 +221,14 @@ def _f1_workflow(tables, summary, out_dir):
     _workflow_arrow(ax, (xs[2] - w / 2, bottom_y), (xs[1] + w / 2, bottom_y))
     _workflow_arrow(ax, (xs[1] - w / 2, bottom_y), (xs[0] + w / 2, bottom_y))
 
+    _workflow_box(ax, 0.5, 0.14, 0.72, 0.11,
+                  "AI extensions (19 Nov)\nlearned weights from ratings · unusual "
+                  "responses · roommate types",
+                  "#f3e8ff", "#7e57a8")
+
     ax.set_title("F1 Workflow: from the survey export to the tables and figures",
                  fontsize=14, pad=14)
-    ax.text(0.5, 0.06, "python -m roommate.figures --tag <tag> redraws every figure "
+    ax.text(0.5, 0.035, "python -m roommate.figures --tag <tag> redraws every figure "
             "from the saved results", ha="center", fontsize=9, color="#475569")
     return _save(fig, out_dir, "F1_workflow")
 
@@ -308,6 +353,8 @@ def _f4_main_comparison(tables, summary, out_dir):
     if main.empty:
         _placeholder(ax, "main_comparison.csv is missing or empty")
     else:
+        threshold = float(summary.get("threshold", 0.7))
+        main = apply_threshold(main, tables["pairs"], threshold, "method")
         present = [m for m in METHOD_ORDER if m in set(main["method"])]
         missing = [m for m in METHOD_ORDER if m not in present]
         present += [m for m in main["method"] if m not in present]  # keep any extras
@@ -325,9 +372,10 @@ def _f4_main_comparison(tables, summary, out_dir):
         ax.set_xticks(x, [label for _, label in metrics])
         ax.set_ylim(0, 1.12)
         ax.set_ylabel("Score or share (0-1)")
-        ax.set_title("F4 Main comparison: pair quality of A, B and C")
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=3, fontsize=9)
-        threshold = float(summary.get("threshold", 0.7))
+        ax.set_title("F4 Main comparison: pair quality of A, B and C "
+                     "(C also with learned weights)")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13),
+                  ncol=max(len(present), 1), fontsize=8.5)
         pairs = main["pairs"].unique()
         note = f"Good pair = c_ij >= {threshold:.2f}."
         if len(pairs) == 1:
@@ -374,7 +422,7 @@ def _f5_pair_scores(tables, summary, out_dir):
         ax.text(len(present) + 0.62, threshold + 0.012,
                 f"good-pair threshold = {threshold:.2f}",
                 ha="right", va="bottom", fontsize=8.5, color="#b91c1c")
-        ax.set_title("F5 Pair score distribution for A, B and C")
+        ax.set_title("F5 Pair score distribution for A, B, C and C with learned weights")
         ax.text(0.01, 0.98, "Dots = chosen pairs; box = interquartile range.",
                 transform=ax.transAxes, va="top", fontsize=8.5, color="#475569")
     return _save(fig, out_dir, "F5_pair_scores")
@@ -442,6 +490,9 @@ def _f7_ablations(tables, summary, out_dir):
     if ablations.empty:
         _placeholder(ax, "ablations.csv is missing or empty")
     else:
+        threshold = float(summary.get("threshold", 0.7))
+        ablations = apply_threshold(ablations, tables.get("ablation_pairs", pd.DataFrame()),
+                                    threshold, "setting")
         settings = ablations["setting"].tolist()
         y = np.arange(len(settings))
         metrics = [("mean_score", "Mean pair score", "#4e79a7"),
@@ -458,7 +509,7 @@ def _f7_ablations(tables, summary, out_dir):
         ax.set_xlim(0, 1.08)
         ax.set_xlabel("Score or share (0-1)")
         ax.set_title("F7 Ablations of C: contribution of text and stay weighting\n"
-                     f"(good pair = c_ij >= {float(summary.get('threshold', 0.7)):.2f})",
+                     f"(good pair = c_ij >= {threshold:.2f})",
                      fontsize=12)
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16),
                   ncol=3, fontsize=9)
@@ -479,7 +530,7 @@ def _f8_speed(tables, summary, out_dir):
         present = [m for m in METHOD_ORDER if m in set(simulated["method"])]
         present += [m for m in simulated["method"] if m not in present]
         markers = {"A (greedy)": "o", "B (K-Means + greedy)": "s",
-                   "C (max-weight matching)": "^"}
+                   "C (max-weight matching)": "^", "C (learned weights)": "D"}
         for method in present:
             sub = simulated[simulated["method"] == method].sort_values("students")
             style = "-" if len(sub) >= 2 else "none"
@@ -601,41 +652,209 @@ def _f10_clusters(tables, summary, out_dir):
 
 
 # ---------------------------------------------------------------------------
+# F11: learned weights (supervised learning from the profile ratings)
+# ---------------------------------------------------------------------------
+
+def _f11_learned_weights(tables, summary, out_dir):
+    weights = tables["learned_weights"]
+    cv = tables["learned_cv"]
+    fig, ax = plt.subplots(figsize=(10, 6.2))
+    if weights.empty:
+        _placeholder(ax, "learned_weights.csv is missing or empty.\n"
+                         "Run `python -m roommate.evaluate ... --tag fake` first.")
+    else:
+        tab = weights.iloc[::-1].reset_index(drop=True)  # largest weight at the top
+        y = np.arange(len(tab))
+        learned = tab["learned_weight"].to_numpy(dtype=float)
+        low = tab["low_90"].to_numpy(dtype=float)
+        high = tab["high_90"].to_numpy(dtype=float)
+        equal = tab["equal_weight"].to_numpy(dtype=float)
+        ax.barh(y, learned, height=0.62, color="#b07aa1", label="learned weight")
+        ax.errorbar(learned, y,
+                    xerr=[np.clip(learned - low, 0, None), np.clip(high - learned, 0, None)],
+                    fmt="none", ecolor="#334155", elinewidth=1.3, capsize=3,
+                    label="90% bootstrap range")
+        ax.scatter(equal, y, marker="|", s=150, color="#111827", zorder=4,
+                   label="equal weight (1/9)")
+        ax.set_yticks(y, tab["question"].tolist())
+        ax.set_xlabel("Weight w_k in the pair score c_ij")
+        ax.set_xlim(0, max(float(high.max()), float(equal.max())) * 1.15)
+        ax.set_title("F11 What matters to students: learned weights "
+                     "with 90% bootstrap range")
+        cvs = summary.get("learned", {}).get("cv_summary", {}) if isinstance(summary, dict) else {}
+        if not cv.empty:
+            cvs = {"spearman_learned_mean": float(cv["spearman_learned"].mean()),
+                   "spearman_equal_mean": float(cv["spearman_equal"].mean()),
+                   "learned_better_share": float((cv["spearman_learned"] > cv["spearman_equal"]).mean()),
+                   "folds": int(len(cv))}
+        if cvs:
+            note = (f"Held-out Spearman with the ratings (5-fold x 5 repeats, grouped by "
+                    f"respondent, {int(cvs['folds'])} folds): learned "
+                    f"{cvs['spearman_learned_mean']:.3f} vs equal "
+                    f"{cvs['spearman_equal_mean']:.3f}; learned better in "
+                    f"{cvs['learned_better_share']:.0%} of folds.")
+            ax.text(0.5, -0.17, note, transform=ax.transAxes, ha="center", va="top",
+                    fontsize=8.5, color="#475569")
+        ax.text(0.5, -0.28, "Bars = weights fitted on all respondents (non-negative least "
+                "squares); whiskers = 90% range over respondents resampled with replacement.",
+                transform=ax.transAxes, ha="center", va="top", fontsize=8.0, color="#475569")
+        ax.legend(loc="lower right", fontsize=8.5)
+    return _save(fig, out_dir, "F11_learned_weights")
+
+
+# ---------------------------------------------------------------------------
+# F12: roommate types
+# ---------------------------------------------------------------------------
+
+def _f12_roommate_types(tables, summary, out_dir):
+    types = tables["roommate_types"]
+    fig, ax = plt.subplots(figsize=(11.5, 4.8))
+    if types.empty:
+        _placeholder(ax, "roommate_types.csv is missing or empty.\n"
+                         "Run `python -m roommate.evaluate ... --tag fake` first.")
+    else:
+        tab = types.sort_values("students", ascending=False).reset_index(drop=True)
+        columns = [name for name in S.FEATURE_NAMES if name in tab.columns]
+        means = tab[columns].to_numpy(dtype=float)
+        spread = means.std(axis=0)
+        spread[spread == 0] = 1
+        z = (means - means.mean(axis=0)) / spread
+        limit = max(abs(float(np.nanmin(z))), abs(float(np.nanmax(z))), 0.5)
+        ax.grid(False)
+        image = ax.imshow(z, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
+        ax.set_xticks(range(len(columns)),
+                      [S.FEATURE_LABELS[c] for c in columns], rotation=30, ha="right")
+        ylabels = [f"Type {int(t)} (n={int(n)})\n{str(d)[:58]}"
+                   for t, n, d in zip(tab["type"], tab["students"], tab["description"])]
+        ax.set_yticks(range(len(tab)), ylabels)
+        for i in range(z.shape[0]):
+            for j in range(z.shape[1]):
+                ax.text(j, i, f"{means[i, j]:.1f}", ha="center", va="center", fontsize=7.5,
+                        color="white" if abs(z[i, j]) > 0.65 * limit else "#1f2937")
+        colourbar = fig.colorbar(image, ax=ax, fraction=0.03, pad=0.02)
+        colourbar.set_label("standardised mean answer (z across types)")
+        ax.set_title("F12 Roommate types found by K-Means "
+                     "(mean lifestyle answer per type)")
+        ax.text(0.5, -0.3, "K-Means on the 9 lifestyle answers; each type is named by the "
+                "answers that differ most from the average student.",
+                transform=ax.transAxes, ha="center", va="top", fontsize=8.5, color="#475569")
+    return _save(fig, out_dir, "F12_roommate_types")
+
+
+# ---------------------------------------------------------------------------
+# F13: unusual responses (Isolation Forest)
+# ---------------------------------------------------------------------------
+
+def _f13_unusual_responses(tables, summary, out_dir):
+    unusual = tables["unusual"]
+    fig, ax = plt.subplots(figsize=(11, 4.8))
+    if unusual.empty:
+        _placeholder(ax, "unusual.csv is missing or empty.\n"
+                         "Run `python -m roommate.evaluate ... --tag fake` first.")
+    else:
+        score = unusual["anomaly_score"].to_numpy(dtype=float)
+        flagged = unusual["unusual"].to_numpy(dtype=bool)
+        traps = unusual["failed_trap"].to_numpy(dtype=bool)
+        rng = np.random.default_rng(0)
+        jitter = rng.uniform(0.0, 1.0, len(score))
+        normal = ~flagged & ~traps
+        ax.scatter(score[normal], jitter[normal], s=18, color="#cbd5e1", alpha=0.8,
+                   linewidths=0, label="normal response")
+        ax.scatter(score[flagged & ~traps], jitter[flagged & ~traps], s=55,
+                   facecolor="none", edgecolor="#b07aa1", linewidth=1.4,
+                   label="flagged unusual")
+        ax.scatter(score[traps], jitter[traps], s=48, marker="x", color="#b91c1c",
+                   linewidth=1.6, label="failed a trap question")
+        if flagged.any():
+            cut = float(score[flagged].min())
+            ax.axvline(cut, linestyle="--", color="#b07aa1", linewidth=1.2)
+            ax.text(cut, 1.02, "lowest flagged score", ha="center", va="bottom",
+                    fontsize=8, color="#b07aa1")
+        ax.set_xlabel("Isolation Forest anomaly score (higher = more unusual)")
+        ax.set_ylabel("Respondents (random jitter)")
+        ax.set_yticks([])
+        ax.set_ylim(-0.05, 1.12)
+        ax.set_title("F13 Unusual responses: Isolation Forest score "
+                     "with trap failures highlighted")
+        info = summary.get("unusual", {}) if isinstance(summary, dict) else {}
+        n = int(info.get("responses", len(score)))
+        flagged_n = int(info.get("flagged_unusual", int(flagged.sum())))
+        traps_n = int(info.get("failed_traps", int(traps.sum())))
+        caught = int(info.get("traps_also_flagged", 0))
+        note = (f"{n} consented responses; {flagged_n} flagged unusual; {traps_n} failed a "
+                f"trap question and {caught} of those were also flagged.")
+        ax.text(0.5, -0.2, note, transform=ax.transAxes, ha="center", va="top",
+                fontsize=8.5, color="#475569")
+        ax.text(0.5, -0.3, "The flags never remove anyone from the main results; they are "
+                "reported and used in one extra comparison.",
+                transform=ax.transAxes, ha="center", va="top", fontsize=8.0, color="#475569")
+        ax.legend(loc="upper left", fontsize=8.5)
+    return _save(fig, out_dir, "F13_unusual_responses")
+
+
+# ---------------------------------------------------------------------------
 # Entry points
 # ---------------------------------------------------------------------------
 
-def draw_all(results_dir, out_dir):
-    """Draw F1-F10 from results_dir into out_dir; return the 20 saved file paths."""
+def draw_all(results_dir, out_dir, threshold=None):
+    """Draw F1-F13 from results_dir into out_dir.
+
+    Returns 14 paths: the 13 PNGs plus the combined PDF (all_figures.pdf).
+    `threshold` overrides the good-pair line for the figure marks and the measures
+    recomputed from the saved pair scores (default: the value saved by evaluate).
+    """
+    global _PDF_PAGES
     results_dir = Path(results_dir)
     out_dir = Path(out_dir)
     _require_results(results_dir, "data/raw/responses.csv")
 
     tables = {name: _read_csv(results_dir / f"{name}.csv")
               for name in ("cleaning", "cohort", "main_comparison", "ablations",
-                           "pairs", "ratings_long", "simulated", "clusters")}
+                           "ablation_pairs", "pairs", "ratings_long", "simulated",
+                           "clusters", "learned_weights", "learned_cv",
+                           "roommate_types", "unusual")}
     summary = json.loads((results_dir / "summary.json").read_text(encoding="utf-8"))
+    saved_threshold = float(summary.get("threshold", 0.7))
+    summary = {**summary, "threshold": saved_threshold if threshold is None else float(threshold)}
 
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Older versions wrote one PDF per figure; remove those so only the combined
+    # PDF remains.
+    for stale in out_dir.glob("F*.pdf"):
+        stale.unlink()
+
+    pdf_path = out_dir / "all_figures.pdf"
     paths = []
-    for draw in (_f1_workflow, _f2_who_answered, _f3_lifestyle_spread,
-                 _f4_main_comparison, _f5_pair_scores, _f6_ratings,
-                 _f7_ablations, _f8_speed, _f9_matching, _f10_clusters):
-        paths.extend(draw(tables, summary, out_dir))
+    with PdfPages(pdf_path) as pages:
+        _PDF_PAGES = pages
+        try:
+            for draw in (_f1_workflow, _f2_who_answered, _f3_lifestyle_spread,
+                         _f4_main_comparison, _f5_pair_scores, _f6_ratings,
+                         _f7_ablations, _f8_speed, _f9_matching, _f10_clusters,
+                         _f11_learned_weights, _f12_roommate_types, _f13_unusual_responses):
+                paths.extend(draw(tables, summary, out_dir))
+        finally:
+            _PDF_PAGES = None
+    paths.append(pdf_path)
     return paths
 
 
 def main():
     """Command line entry point: python -m roommate.figures --tag fake."""
-    ap = argparse.ArgumentParser(description="Draw figures F1-F10 from the saved evaluation tables.")
+    ap = argparse.ArgumentParser(description="Draw figures F1-F13 from the saved evaluation tables.")
     ap.add_argument("--tag", default="fake", help="read results/<tag>/, write figures/<tag>/")
     ap.add_argument("--results", default=None,
                     help="results folder (default: results/<tag>)")
     ap.add_argument("--out", default=None,
                     help="output folder (default: figures/<tag>)")
+    ap.add_argument("--threshold", type=float, default=None,
+                    help="good-pair threshold for the figure marks (default: the value "
+                         "saved by `roommate.evaluate`)")
     args = ap.parse_args()
 
     results_dir = Path(args.results) if args.results else Path("results") / args.tag
     out_dir = Path(args.out) if args.out else Path("figures") / args.tag
-    paths = draw_all(results_dir, out_dir)
+    paths = draw_all(results_dir, out_dir, threshold=args.threshold)
     print(f"Wrote {len(paths)} files to {out_dir}:")
     for path in paths:
         print(f"  {path}")

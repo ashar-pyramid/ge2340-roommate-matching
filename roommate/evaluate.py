@@ -4,7 +4,13 @@ Usage:
     python -m roommate.evaluate data/fake/fake_responses.csv --tag fake
     python -m roommate.evaluate data/raw/responses.csv --tag real --single-rooms "Male=3,Female=2"
     python -m roommate.evaluate data/fake/fake_responses.csv --tag fake --figures
+    python -m roommate.evaluate data/fake/fake_responses.csv --tag baseline --no-ai
+    python -m roommate.evaluate data/fake/fake_responses.csv --tag nolearn --no-learned
     python -m roommate.figures --tag fake        # redraw figures from the saved tables
+
+The AI additions (text term in C, learned weights, unusual-response detection,
+roommate types) run by default. Each has a --no-* switch, and --no-ai turns all
+four off for a baseline run; the combination is reported in summary.json.
 
 Writes CSV/JSON tables to results/<tag>/ and prints a summary. Results from the
 fake data only show that the code works; they are not findings.
@@ -22,6 +28,7 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 
 from . import progress, schema as S
+from .anomaly import agreement, flag_unusual
 from .approach_a import match_a
 from .approach_b import cluster, match_b
 from .approach_c import edge_weights, match_c
@@ -49,10 +56,37 @@ ABLATIONS = {
 COHORT_COLUMNS = ["student_id", "gender", "stay", "year"] + S.FEATURE_NAMES + ["s", "has_text", "poolable"]
 
 
-def summarise(matching, cohort, threshold=DEFAULT_THRESHOLD):
+def ai_settings(args):
+    """Which of the optional AI additions to run, from the --no-* command line flags.
+
+    Everything is on by default; --no-ai is the same as passing every --no-* flag.
+    """
+    return {
+        "text": not (args.no_text or args.no_ai),
+        "learned": not (args.no_learned or args.no_ai),
+        "anomaly": not (args.no_anomaly or args.no_ai),
+        "types": not (args.no_types or args.no_ai),
+    }
+
+
+def ablation_settings(use_text=True):
+    """The C variants for the ablation table.
+
+    Without the text term the two text rows would duplicate "C full", so they are
+    dropped and the remaining variants run questionnaire-only.
+    """
+    if use_text:
+        return ABLATIONS
+    return {
+        "C full": dict(use_text=False, use_stay=True),
+        "C without stay weighting": dict(use_text=False, use_stay=False),
+    }
+
+
+def summarise(matching, cohort, threshold=DEFAULT_THRESHOLD, use_text=True):
     """The Phase 1 measures, all on the questionnaire score c_ij."""
     C = pair_scores(feature_matrix(cohort))
-    W, _, _ = edge_weights(cohort)
+    W, _, _ = edge_weights(cohort, use_text=use_text)
     scores = np.array([C[i, j] for i, j in matching.pairs])
     n = len(scores)
     return {
@@ -182,13 +216,13 @@ def cluster_table(cohort, seed=0):
     return pd.DataFrame(rows)
 
 
-def pairs_table(cohort, matchings):
+def pairs_table(cohort, matchings, use_text=True):
     """Every chosen pair under every method, with its questionnaire score and C's edge weight.
 
     Figure F5 uses this for the pair-score distributions.
     """
     C = pair_scores(feature_matrix(cohort))
-    W, _, _ = edge_weights(cohort)
+    W, _, _ = edge_weights(cohort, use_text=use_text)
     ids = cohort["student_id"].to_numpy()
     genders = cohort["gender"].to_numpy()
     rows = []
@@ -200,15 +234,16 @@ def pairs_table(cohort, matchings):
     return pd.DataFrame(rows)
 
 
-def write_artifacts(out, cohort, matchings):
+def write_artifacts(out, cohort, matchings, use_text=True):
     """Save the extra tables the figure script reads, next to the Phase 1 tables."""
     out = Path(out)
     cohort[COHORT_COLUMNS].to_csv(out / "cohort.csv", index=False)
-    pairs_table(cohort, matchings).to_csv(out / "pairs.csv", index=False)
+    pairs_table(cohort, matchings, use_text=use_text).to_csv(out / "pairs.csv", index=False)
     cluster_table(cohort).to_csv(out / "clusters.csv", index=False)
 
 
-def main():
+def build_parser():
+    """Command line options for `python -m roommate.evaluate`."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("csv")
     ap.add_argument("--tag", default="fake", help="results go to results/<tag>/")
@@ -218,15 +253,33 @@ def main():
                     metavar="GENDER=COUNT[,GENDER=COUNT]",
                     help='single rooms per gender, e.g. "Male=3,Female=2"')
     ap.add_argument("--figures", action="store_true",
-                    help="also redraw figures F1-F10 after saving the tables")
-    args = ap.parse_args()
+                    help="also redraw figures F1-F13 after saving the tables")
+    ap.add_argument("--no-ai", action="store_true",
+                    help="turn off all four optional AI additions below (baseline run)")
+    ap.add_argument("--no-text", action="store_true",
+                    help="run approach C without the free-text term everywhere")
+    ap.add_argument("--no-learned", action="store_true",
+                    help="skip the learned-weights section and the C (learned weights) row")
+    ap.add_argument("--no-anomaly", action="store_true",
+                    help="skip the Isolation Forest unusual-response section")
+    ap.add_argument("--no-types", action="store_true",
+                    help="skip the K-Means roommate-types section")
+    return ap
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    ai = ai_settings(args)
     out = Path("results") / args.tag
     out.mkdir(parents=True, exist_ok=True)
     pd.set_option("display.width", 160)
     pd.set_option("display.max_columns", None)
+    print("AI additions:", ", ".join(f"{name}={'on' if on else 'off'}"
+                                     for name, on in ai.items()), "\n")
 
     progress.reset()
-    cohort, log = clean(encode(load_responses(args.csv)))
+    encoded = encode(load_responses(args.csv))
+    cohort, log = clean(encoded)
     print(format_log(log))
     not_paired = int((~cohort["poolable"]).sum())
     print(f"Not paired (gender 'Prefer not to say'): {not_paired}")
@@ -239,10 +292,12 @@ def main():
     # 1. Main comparison of A, B and C on the survey cohort.
     rows, matchings = [], {}
     for name, fn in METHODS.items():
-        m, secs = timed(lambda: fn(cohort, single_rooms=args.single_rooms))
+        kw = {"use_text": ai["text"]} if name == "C (max-weight matching)" else {}
+        m, secs = timed(lambda: fn(cohort, single_rooms=args.single_rooms, **kw))
         check_valid(m, cohort)
         matchings[name] = m
-        rows.append({"method": name, **summarise(m, cohort, args.threshold), "seconds": secs,
+        rows.append({"method": name,
+                     **summarise(m, cohort, args.threshold, use_text=ai["text"]), "seconds": secs,
                      **({"leftovers": m.info.get("leftovers")} if "leftovers" in m.info else {})})
     main_tab = pd.DataFrame(rows)
     main_tab.to_csv(out / "main_comparison.csv", index=False)
@@ -251,50 +306,77 @@ def main():
     print("Text score method:", matchings["C (max-weight matching)"].info.get("text_method"), "\n")
 
     # 1b. Learned weights: what students' ratings say matters, judged on held-out respondents.
-    learned = learn(cohort)
-    learned["table"].to_csv(out / "learned_weights.csv", index=False)
-    learned["cv"].to_csv(out / "learned_cv.csv", index=False)
-    print("Learned weights (90% range from bootstrap over respondents):")
-    print(learned["table"].round(3).to_string(index=False))
-    cvs = learned["cv_summary"]
-    print(f"Held-out agreement with ratings (Spearman, mean of {cvs['folds']} folds): "
-          f"learned {cvs['spearman_learned_mean']:.3f} vs equal {cvs['spearman_equal_mean']:.3f}; "
-          f"learned better in {cvs['learned_better_share']:.0%} of folds")
-    m_learned = match_c(cohort, weights=learned["weights"])
-    check_valid(m_learned, cohort)
-    row = {"method": "C (learned weights)", **summarise(m_learned, cohort, args.threshold)}
-    main_tab = pd.concat([main_tab, pd.DataFrame([row])], ignore_index=True)
-    main_tab.to_csv(out / "main_comparison.csv", index=False)
-    print("C with learned weights (scored with the fixed equal-weight c_ij):")
-    print(pd.DataFrame([row]).round(3).to_string(index=False), "\n")
+    learned, cvs = None, None
+    if ai["learned"]:
+        learned = learn(cohort)
+        learned["table"].to_csv(out / "learned_weights.csv", index=False)
+        learned["cv"].to_csv(out / "learned_cv.csv", index=False)
+        print("Learned weights (90% range from bootstrap over respondents):")
+        print(learned["table"].round(3).to_string(index=False))
+        cvs = learned["cv_summary"]
+        print(f"Held-out agreement with ratings (Spearman, mean of {cvs['folds']} folds): "
+              f"learned {cvs['spearman_learned_mean']:.3f} vs equal {cvs['spearman_equal_mean']:.3f}; "
+              f"learned better in {cvs['learned_better_share']:.0%} of folds")
+        m_learned = match_c(cohort, weights=learned["weights"], use_text=ai["text"])
+        check_valid(m_learned, cohort)
+        matchings["C (learned weights)"] = m_learned  # figures F4/F5 and the by-stay table
+        row = {"method": "C (learned weights)",
+               **summarise(m_learned, cohort, args.threshold, use_text=ai["text"])}
+        main_tab = pd.concat([main_tab, pd.DataFrame([row])], ignore_index=True)
+        main_tab.to_csv(out / "main_comparison.csv", index=False)
+        print("C with learned weights (scored with the fixed equal-weight c_ij):")
+        print(pd.DataFrame([row]).round(3).to_string(index=False), "\n")
+    else:
+        print("Skipped the learned-weights section (--no-learned / --no-ai).\n")
 
     # 1c. Unusual responses (Isolation Forest), checked against the trap questions.
-    flagged = flag_unusual(encoded)
-    flagged[["student_id", "anomaly_score", "unusual", "failed_trap"]].to_csv(out / "unusual.csv", index=False)
-    agree = agreement(flagged)
-    print("Isolation Forest vs trap questions:", json.dumps(
-        {k: round(v, 3) if isinstance(v, float) else v for k, v in agree.items()}))
-    unusual_ids = set(flagged.loc[flagged["unusual"], "student_id"])
-    kept = cohort[~cohort["student_id"].isin(unusual_ids)].reset_index(drop=True)
-    m_kept = match_c(kept)
-    check_valid(m_kept, kept)
-    print(f"C after also removing flagged responses ({len(cohort) - len(kept)} more removed):",
-          json.dumps({k: round(v, 3) for k, v in summarise(m_kept, kept, args.threshold).items()}), "\n")
+    flagged, agree, unusual_after = None, None, None
+    if ai["anomaly"]:
+        flagged = flag_unusual(encoded)
+        flagged[["student_id", "anomaly_score", "unusual", "failed_trap"]].to_csv(
+            out / "unusual.csv", index=False)
+        agree = agreement(flagged)
+        print("Isolation Forest vs trap questions:", json.dumps(
+            {k: round(v, 3) if isinstance(v, float) else v for k, v in agree.items()}))
+        unusual_ids = set(flagged.loc[flagged["unusual"], "student_id"])
+        kept = cohort[~cohort["student_id"].isin(unusual_ids)].reset_index(drop=True)
+        m_kept = match_c(kept, use_text=ai["text"])
+        check_valid(m_kept, kept)
+        unusual_after = summarise(m_kept, kept, args.threshold, use_text=ai["text"])
+        print(f"C after also removing flagged responses ({len(cohort) - len(kept)} more removed):",
+              json.dumps({k: round(v, 3) for k, v in unusual_after.items()}), "\n")
+    else:
+        print("Skipped unusual-response detection (--no-anomaly / --no-ai).\n")
 
     # 1d. Roommate types found by K-Means.
-    types_tab, _ = roommate_types(cohort)
-    types_tab.to_csv(out / "roommate_types.csv", index=False)
-    print("Roommate types (K-Means on lifestyle answers):")
-    print(types_tab[["type", "students", "share", "description"]].round(2).to_string(index=False), "\n")
+    types_tab = None
+    if ai["types"]:
+        types_tab, _ = roommate_types(cohort)
+        types_tab.to_csv(out / "roommate_types.csv", index=False)
+        print("Roommate types (K-Means on lifestyle answers):")
+        print(types_tab[["type", "students", "share", "description"]].round(2).to_string(index=False), "\n")
+    else:
+        print("Skipped the roommate-types section (--no-types / --no-ai).\n")
 
     # 2. Ablations of C.
-    ab_rows = []
-    for name, kw in ABLATIONS.items():
+    C_ablation = pair_scores(feature_matrix(cohort))
+    ids_ablation = cohort["student_id"].to_numpy()
+    genders_ablation = cohort["gender"].to_numpy()
+    ab_rows, ab_pair_rows = [], []
+    for name, kw in ablation_settings(ai["text"]).items():
         m = match_c(cohort, single_rooms=args.single_rooms, **kw)
         check_valid(m, cohort)
-        ab_rows.append({"setting": name, **summarise(m, cohort, args.threshold)})
+        ab_rows.append({"setting": name,
+                        **summarise(m, cohort, args.threshold,
+                                    use_text=bool(kw.get("use_text", True)))})
+        for i, j in m.pairs:
+            ab_pair_rows.append({"setting": name, "student_a": ids_ablation[i],
+                                 "student_b": ids_ablation[j],
+                                 "gender": genders_ablation[i],
+                                 "c_score": float(C_ablation[i, j])})
     ab = pd.DataFrame(ab_rows)
     ab.to_csv(out / "ablations.csv", index=False)
+    pd.DataFrame(ab_pair_rows).to_csv(out / "ablation_pairs.csv", index=False)
     print("Ablations of C:")
     print(ab.round(3).to_string(index=False), "\n")
 
@@ -321,10 +403,12 @@ def main():
     for n in [int(x) for x in args.sizes.split(",")]:
         sim = simulate(cohort, n)
         for name, fn in METHODS.items():
-            m, secs = timed(lambda: fn(sim))
+            kw = {"use_text": ai["text"]} if name == "C (max-weight matching)" else {}
+            m, secs = timed(lambda: fn(sim, **kw))
             check_valid(m, sim)
             sim_rows.append({"students": len(sim), "method": name,
-                             **summarise(m, sim, args.threshold), "seconds": secs})
+                             **summarise(m, sim, args.threshold, use_text=ai["text"]),
+                             "seconds": secs})
             print(f"  simulated n={len(sim):>4}  {name:<24} {secs:6.2f}s", flush=True)
     sim_tab = pd.DataFrame(sim_rows)
     sim_tab.to_csv(out / "simulated.csv", index=False)
@@ -333,19 +417,30 @@ def main():
           .round(3).to_string(index=False))
 
     # 6. Extra tables for the figures, the per-step counts and the metadata.
-    write_artifacts(out, cohort, matchings)
+    write_artifacts(out, cohort, matchings, use_text=ai["text"])
     progress.write_csv(out / "progress.csv")
     meta = {"source": args.csv, "threshold": args.threshold, "after_cleaning": len(cohort),
             "not_paired": not_paired, "with_text": int(cohort["has_text"].sum()),
             "text_method": matchings["C (max-weight matching)"].info.get("text_method"),
-            "single_rooms": args.single_rooms, "ratings": rc}
+            "single_rooms": args.single_rooms, "ratings": rc,
+            "methods": [str(m) for m in main_tab["method"]],
+            "ai": ai,
+            "learned": ({"weights": learned["weights"], "cv_summary": cvs}
+                        if ai["learned"] else None),
+            "unusual": ({**agree,
+                         "c_after_removal": {k: (float(v) if isinstance(v, (int, float)) else v)
+                                             for k, v in unusual_after.items()}}
+                        if ai["anomaly"] else None),
+            "roommate_types": ({"types": int(len(types_tab)),
+                                "students": int(types_tab["students"].sum())}
+                               if ai["types"] else None)}
     (out / "summary.json").write_text(json.dumps(meta, indent=2))
     print(f"\nSaved tables to {out}/")
 
     if args.figures:
         from .figures import draw_all
         paths = draw_all(results_dir=out, out_dir=Path("figures") / args.tag)
-        print(f"Redrew {len(paths)} figures in figures/{args.tag}/")
+        print(f"Redrew {len(paths)} figure files in figures/{args.tag}/")
 
 
 if __name__ == "__main__":

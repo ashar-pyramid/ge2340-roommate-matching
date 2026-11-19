@@ -38,3 +38,16 @@ def test_run_cli_accepts_single_rooms_and_saves_the_log(tmp_path, capsys, monkey
     assert "Single rooms" in printed or "singles 0" in printed
     assert log.exists()
     assert "match C" in log.read_text()
+
+
+def test_run_cli_can_skip_the_text_term(tmp_path, capsys, monkeypatch):
+    csv = tmp_path / "fake.csv"
+    make_fake(40, seed=8).to_csv(csv, index=False)
+    monkeypatch.setattr("sys.argv", [
+        "roommate.run", str(csv), "--method", "C", "--no-text", "--show", "2",
+    ])
+
+    run.main()
+    printed = capsys.readouterr().out
+    assert "Text term: off" in printed
+    assert "Per-step counts" in printed
