@@ -4,9 +4,14 @@ Uses a small sentence-embedding model that runs locally (no data leaves the comp
 If sentence-transformers is not installed, falls back to TF-IDF similarity and says so.
 """
 
+from pathlib import Path
+
 import numpy as np
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+# A copy of the model inside the project (git-ignored) is used first if present,
+# so the pipeline works offline and on slow networks.
+LOCAL_MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "all-MiniLM-L6-v2"
 _model = None
 _warned = False
 
@@ -28,7 +33,10 @@ def _embed(texts):
     try:
         from sentence_transformers import SentenceTransformer
         if _model is None:
-            _model = SentenceTransformer(MODEL_NAME, device="cpu", local_files_only=True)
+            if (LOCAL_MODEL_DIR / "model.safetensors").exists():
+                _model = SentenceTransformer(str(LOCAL_MODEL_DIR), device="cpu")
+            else:
+                _model = SentenceTransformer(MODEL_NAME, device="cpu", local_files_only=True)
         vecs = _model.encode(list(texts), normalize_embeddings=True, show_progress_bar=False)
         return np.asarray(vecs, dtype=float), MODEL_NAME
     except Exception as e:  # not installed, or model not downloaded yet
